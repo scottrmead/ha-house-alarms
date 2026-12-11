@@ -367,8 +367,8 @@ async def test_music_after_announcement_on_echos(hass: HomeAssistant, setup):
 
     with patch("custom_components.house_alarms.manager.asyncio.sleep", rec_sleep):
         res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
-    assert ("sleep", 5) in order  # music volume is given time to apply before "play"
-    speech_wait = [x for _, x in order if x >= 10]
+    assert ("sleep", 3) in order  # music volume is given time to apply before "play"
+    speech_wait = [x for _, x in order if x >= 4]
     assert speech_wait, order  # waited for the Echo to finish talking first
     assert "+ music" in res["result"]
     assert plays[-1].data == {"entity_id": "media_player.echo_room", "media_content_type": "custom", "media_content_id": "play morning jazz"}

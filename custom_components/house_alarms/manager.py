@@ -273,7 +273,8 @@ class AlarmManager:
     def _alexa_speech_seconds(text: str) -> float:
         """Generous estimate of how long until an Echo has finished saying `text`."""
         words = len(str(text).split())
-        return min(90.0, 10.0 + words / 2.2)
+        # ~1.5 s Alexa Media Player queue + ~2 s Amazon latency + speech at ~2.8 words/s
+        return min(60.0, 4.0 + words / 2.8)
 
     async def _play_music(self, alarm: dict[str, Any], echos: list[str], test: bool = False) -> str:
         """Ask the room's Echos to play music (as if spoken to them); stop after N minutes."""
@@ -295,7 +296,7 @@ class AlarmManager:
                 _LOGGER.warning("House Alarms: could not set music volume", exc_info=True)
 
         await _set_volume()
-        await asyncio.sleep(5)  # volume is queued ~1.5 s by Alexa Media Player; "play" is sent immediately
+        await asyncio.sleep(3)  # volume is queued ~1.5 s by Alexa Media Player; "play" is sent immediately
         played = []
         for echo in echos:
             try:
