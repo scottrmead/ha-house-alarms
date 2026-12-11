@@ -42,6 +42,16 @@ add:
       example: '[{"entity_id": "light.bedroom", "offset": -20, "brightness": 80, "duration": 20}]'
       selector:
         object:
+    music:
+      example: morning acoustic playlist on Spotify
+      selector:
+        text:
+    music_minutes:
+      selector:
+        number:
+          min: 0
+          max: 240
+          unit_of_measurement: min
 update:
   fields:
     alarm_id:
@@ -82,6 +92,16 @@ update:
       example: '[{"entity_id": "light.bedroom", "offset": -20, "brightness": 80, "duration": 20}]'
       selector:
         object:
+    music:
+      example: morning acoustic playlist on Spotify
+      selector:
+        text:
+    music_minutes:
+      selector:
+        number:
+          min: 0
+          max: 240
+          unit_of_measurement: min
 delete:
   fields:
     alarm_id:

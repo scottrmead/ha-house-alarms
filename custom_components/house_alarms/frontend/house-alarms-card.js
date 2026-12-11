@@ -30,6 +30,7 @@ function fmtDays(days) {
 
 const OFFSETS = [-60, -45, -30, -20, -15, -10, -5, 0, 5, 10, 15, 20, 30, 45, 60];
 const DURATIONS = [0, 1, 2, 5, 10, 15, 20, 30, 45, 60];
+const MUSIC_STOP = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 const LEVELS = [0, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const lvlLabel = (p) => (p === 0 ? "Off" : `${p}%`);
 const offLabel = (m) => (m === 0 ? "At alarm time" : m < 0 ? `${-m} min before` : `${m} min after`);
@@ -179,7 +180,7 @@ class HouseAlarmsCard extends HTMLElement {
       this._call("update", { alarm_id: id, lights });
       return;
     }
-    if (field === "volume") value = Number(value);
+    if (field === "volume" || field === "music_minutes") value = Number(value);
     if (field === "label" && !String(value).trim()) return;
     if (field === "time" && !value) return;
     this._call("update", { alarm_id: id, [field]: value });
@@ -303,12 +304,32 @@ class HouseAlarmsCard extends HTMLElement {
     return `<div class="sect"><ha-icon icon="mdi:lightbulb-group-outline"></ha-icon>Lights</div>${rows}${addSel}`;
   }
 
+  _musicSection(a, id) {
+    const mins = Number(a.music_minutes ?? 30);
+    const stopOpts = [...new Set([...MUSIC_STOP, mins])]
+      .sort((x, y) => x - y)
+      .map((m) => `<option value="${m}" ${m === mins ? "selected" : ""}>${m ? `After ${m} min` : "Keep playing"}</option>`)
+      .join("");
+    return `<div class="sect"><ha-icon icon="mdi:music"></ha-icon>Music after the announcement</div>
+      <label class="row"><span>Play</span><input type="text" maxlength="200" data-field="music" data-id="${id}"
+        placeholder="e.g. morning acoustic playlist on Spotify" value="${esc(a.music || "")}"></label>
+      ${
+        a.music
+          ? `<label class="row"><span>Stop</span><select data-field="music_minutes" data-id="${id}">${stopOpts}</select></label>
+             <div class="hint">Said to the Echo(s) in “${esc(a.room || "no room")}” as “Alexa, ${esc(
+               /^play /i.test(a.music) ? a.music : "play " + a.music
+             )}”. Test plays 30 seconds.</div>`
+          : `<div class="hint">Leave empty for no music. Works on Echo speakers.</div>`
+      }`;
+  }
+
   _alarm(a, rooms) {
     const id = esc(a.house_alarms_id);
     const open = this._open.has(a.house_alarms_id);
     let sub = `${fmtTime(a.time)} · ${fmtDays(a.days)}`;
     if ((a.lights || []).length) sub += ` · ${a.lights.length} light${a.lights.length > 1 ? "s" : ""}`;
     if (!a.room) sub += " · no sound";
+    if (a.music) sub += " · music";
     if (a.skip_next) sub += " · skipping next";
     const roomOpts =
       [...new Set([...(rooms || []), a.room].filter(Boolean))]
@@ -342,6 +363,7 @@ class HouseAlarmsCard extends HTMLElement {
         <label class="row"><span>Volume</span><span class="vol"><input type="range" min="5" max="100" step="5" data-field="volume" data-id="${id}" value="${Number(a.volume) || 60}"><b>${Number(a.volume) || 60}%</b></span></label>
         <label class="row"><span>Announcement</span><input type="text" maxlength="255" data-field="announcement" data-id="${id}" value="${esc(a.announcement)}"></label>
         ${lightsHtml}
+        ${this._musicSection(a, id)}
         <div class="row"><span>Last time</span><span class="last">${esc(a.last_result || "Has not run yet")}</span></div>
         <div class="actions">
           <button data-act="test" data-id="${id}"><ha-icon icon="mdi:play-circle"></ha-icon>Test</button>

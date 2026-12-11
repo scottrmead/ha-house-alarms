@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "house_alarms"
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 
 STORAGE_KEY = f"{DOMAIN}.alarms"
 STORAGE_VERSION = 1
@@ -59,6 +59,8 @@ ALARM_FIELDS = (
     "enabled",
     "skip_next",
     "lights",
+    "music",
+    "music_minutes",
 )
 
 # Each light: {"entity_id", "offset" (min, -=before alarm, +=after), "brightness" (%), "duration" (min to reach it)}

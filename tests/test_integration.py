@@ -338,3 +338,26 @@ async def test_alexa_dnd_paused_and_restored(hass: HomeAssistant, setup):
     assert "rang" in res["result"]
     assert offs[0].data["entity_id"] == ["switch.echo_bed_do_not_disturb"]
     assert ons[-1].data["entity_id"] == ["switch.echo_bed_do_not_disturb"]
+
+
+async def test_music_after_announcement_on_echos(hass: HomeAssistant, setup):
+    reg = er.async_get(hass)
+    reg.async_get_or_create("media_player", "alexa_media", "echo-3", suggested_object_id="echo_room")
+    hass.states.async_set("media_player.echo_room", "idle")
+    async_mock_service(hass, "notify", "alexa_media")
+    plays = async_mock_service(hass, "media_player", "play_media")
+    pauses = async_mock_service(hass, "media_player", "media_pause")
+    hass.data[DOMAIN].options["rooms"] = {"Room": ["media_player.echo_room", "media_player.kitchen"]}
+    aid = await _add(hass, owner="amelia", room="Room", enabled=True, music="morning jazz", music_minutes=10)
+    res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
+    assert "+ music" in res["result"]
+    assert plays[-1].data == {"entity_id": "media_player.echo_room", "media_content_type": "custom", "media_content_id": "play morning jazz"}
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=31))  # test mode stops after 30 s
+    await hass.async_block_till_done()
+    assert pauses and pauses[-1].data["entity_id"] == ["media_player.echo_room"]
+
+
+async def test_music_needs_echo(hass: HomeAssistant, setup):
+    aid = await _add(hass, owner="amelia", room="Kitchen", enabled=True, music="play jazz")
+    res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
+    assert "music skipped" in res["result"]

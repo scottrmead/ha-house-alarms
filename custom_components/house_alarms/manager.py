@@ -12,7 +12,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.event import async_call_later, async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -154,6 +154,8 @@ class AlarmManager:
             "enabled": False,
             "skip_next": False,
             "lights": [],
+            "music": "",
+            "music_minutes": 30,
             "last_result": "Has not run yet",
             "created": dt_util.utcnow().isoformat(),
         }
@@ -265,6 +267,41 @@ class AlarmManager:
             )
         except Exception:  # noqa: BLE001
             _LOGGER.warning("House Alarms: could not switch %s", entities, exc_info=True)
+
+    async def _play_music(self, alarm: dict[str, Any], echos: list[str], test: bool = False) -> str:
+        """Ask the room's Echos to play music (as if spoken to them); stop after N minutes."""
+        request = str(alarm.get("music") or "").strip()
+        if not request:
+            return ""
+        if not echos:
+            _LOGGER.warning("House Alarms: music needs an Echo in the room; none available")
+            return " + music skipped (no Echo in room)"
+        command = request if request.lower().startswith("play ") else f"play {request}"
+        played = []
+        for echo in echos:
+            try:
+                await self.hass.services.async_call(
+                    "media_player",
+                    "play_media",
+                    {"entity_id": echo, "media_content_type": "custom", "media_content_id": command},
+                    blocking=True,
+                )
+                played.append(echo)
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("House Alarms: music request failed on %s", echo, exc_info=True)
+        if not played:
+            return " + music failed"
+        minutes = 0.5 if test else int(alarm.get("music_minutes") or 0)
+        if minutes > 0:
+
+            @callback
+            def _stop(_now) -> None:
+                self.hass.async_create_task(
+                    self.hass.services.async_call("media_player", "media_pause", {"entity_id": played}, blocking=False)
+                )
+
+            async_call_later(self.hass, minutes * 60, _stop)
+        return " + music"
 
     def _targets(self, room: str) -> list[str]:
         out = []
@@ -479,11 +516,15 @@ class AlarmManager:
                 await asyncio.sleep(10)  # let Alexa finish speaking before quiet hours resume
                 await self._switch(dnd, True)
 
+        music_txt = ""
+        if alarm.get("music"):
+            music_txt = await self._play_music(alarm, alexa, test=force)
+
         if errors == repeat:
             text = f"{stamp} - FAILED: speakers in {room} did not accept the announcement{lights_txt}"
             hass.bus.async_fire(EVENT_FAILED, {**base_event, "reason": "tts failed"})
         else:
-            text = f"{stamp} - rang in {room}{lights_txt}" + (" (test)" if force else "")
+            text = f"{stamp} - rang in {room}{lights_txt}{music_txt}" + (" (test)" if force else "")
             hass.bus.async_fire(EVENT_RANG, {**base_event, "room": room, "targets": targets, "lights": lit, "test": force})
         self._set_result(alarm_id, text)
         return text

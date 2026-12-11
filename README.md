@@ -31,6 +31,12 @@ The card is registered automatically — no Lovelace resource needed.
 | Repeat / delay | announce 2×, 8 s apart |
 | Override Echo Do Not Disturb | on: DND is paused while the alarm speaks, then restored |
 
+## Music
+
+After the announcement, an alarm can ask the room's Echo speakers to play something — written the
+way you'd say it to Alexa (`morning acoustic playlist on Spotify`, `NPR`, `Taylor Swift`). It can stop
+by itself after N minutes. Requires an Echo (Alexa Media Player) in the room; Test plays 30 seconds.
+
 ## Days-off rules
 
 People can have `aliases` (e.g. `Parents`) that also match Days Off events.
