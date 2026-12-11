@@ -295,3 +295,19 @@ async def test_bus_style_light_already_on_goes_dark_then_ramps(hass: HomeAssista
     assert [c.data["entity_id"] for c in lights.off] == [["light.kitchen"]]
     pcts = [c.data["brightness_pct"] for c in lights.on if c.data["entity_id"] == ["light.kitchen"]]
     assert pcts[0] <= 5 and pcts[-1] == 100 and len(pcts) >= 20  # ~2 s steps over 1 minute
+
+
+async def test_alexa_targets_use_notify(hass: HomeAssistant, setup):
+    reg = er.async_get(hass)
+    reg.async_get_or_create("media_player", "alexa_media", "echo-1", suggested_object_id="echo_kitchen")
+    hass.states.async_set("media_player.echo_kitchen", "idle")
+    notify = async_mock_service(hass, "notify", "alexa_media")
+    mgr = hass.data[DOMAIN]
+    mgr.options["rooms"] = {"Kitchen": ["media_player.kitchen", "media_player.echo_kitchen"]}
+    aid = await _add(hass, owner="house", room="Kitchen", announcement="Bus time", enabled=True)
+    before = len(setup["tts"])
+    res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
+    assert "rang in Kitchen" in res["result"]
+    assert notify[-1].data == {"message": "Bus time", "target": ["media_player.echo_kitchen"], "data": {"type": "tts"}}
+    assert setup["tts"][-1].data["media_player_entity_id"] == ["media_player.kitchen"]
+    assert len(setup["tts"]) == before + 1

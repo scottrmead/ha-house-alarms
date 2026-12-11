@@ -10,6 +10,7 @@ import uuid
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
@@ -407,20 +408,36 @@ class AlarmManager:
 
         engine = self.options.get(CONF_TTS_ENGINE) or ""
         message = alarm.get("announcement") or label
+        reg = er.async_get(hass)
+        alexa = [t for t in targets if (e := reg.async_get(t)) and e.platform == "alexa_media"]
+        others = [t for t in targets if t not in alexa]
         errors = 0
         repeat = max(1, int(self.options.get(CONF_REPEAT, 2)))
         delay = max(0, int(self.options.get(CONF_REPEAT_DELAY, 8)))
         for i in range(repeat):
-            try:
-                await hass.services.async_call(
-                    "tts",
-                    "speak",
-                    {"entity_id": engine, "media_player_entity_id": targets, "message": message, "cache": True},
-                    blocking=True,
-                )
-            except Exception:  # noqa: BLE001
+            ok = False
+            if others:
+                try:
+                    await hass.services.async_call(
+                        "tts",
+                        "speak",
+                        {"entity_id": engine, "media_player_entity_id": others, "message": message, "cache": True},
+                        blocking=True,
+                    )
+                    ok = True
+                except Exception:  # noqa: BLE001
+                    _LOGGER.warning("House Alarms: tts.speak failed for %s", others, exc_info=True)
+            if alexa:
+                # Echo devices can't play TTS audio URLs; Alexa speaks the text itself.
+                try:
+                    await hass.services.async_call(
+                        "notify", "alexa_media", {"message": message, "target": alexa, "data": {"type": "tts"}}, blocking=True
+                    )
+                    ok = True
+                except Exception:  # noqa: BLE001
+                    _LOGGER.warning("House Alarms: Alexa announcement failed for %s", alexa, exc_info=True)
+            if not ok:
                 errors += 1
-                _LOGGER.warning("House Alarms: tts.speak failed", exc_info=True)
             if i < repeat - 1 and delay:
                 await asyncio.sleep(delay)
 

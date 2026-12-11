@@ -8,7 +8,7 @@ or a person's day off — driven by calendars you already have.
 - Each alarm gets a device with **Enabled** and **Skip next** switches and a **Next ring** sensor, so it works in automations and voice.
 - A dashboard card (`custom:house-alarms-card`) with collapsible rows: name, time, days, Enabled, Skip next; open a row for details, Test, Delete.
 - Lights per alarm, each with its own start (before / at / after the alarm), target brightness and fade-in time. Lights-only alarms (no sound) are supported.
-- Plays a spoken announcement on the speakers of a room (any `media_player` that supports `tts.speak`) — local TTS engines like Piper work.
+- Plays a spoken announcement on the speakers of a room: any `media_player` that supports `tts.speak` (local TTS engines like Piper work), and **Amazon Echo devices** via [Alexa Media Player](https://github.com/alandtse/alexa_media_player) (Alexa speaks the text itself).
 
 ## Install (HACS)
 
