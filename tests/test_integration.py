@@ -348,10 +348,13 @@ async def test_music_after_announcement_on_echos(hass: HomeAssistant, setup):
     plays = async_mock_service(hass, "media_player", "play_media")
     pauses = async_mock_service(hass, "media_player", "media_pause")
     hass.data[DOMAIN].options["rooms"] = {"Room": ["media_player.echo_room", "media_player.kitchen"]}
-    aid = await _add(hass, owner="amelia", room="Room", enabled=True, music="morning jazz", music_minutes=10)
+    vols = async_mock_service(hass, "media_player", "volume_set")
+    aid = await _add(hass, owner="amelia", room="Room", enabled=True, volume=80, music="morning jazz", music_minutes=10, music_volume=25)
     res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
     assert "+ music" in res["result"]
     assert plays[-1].data == {"entity_id": "media_player.echo_room", "media_content_type": "custom", "media_content_id": "play morning jazz"}
+    levels = [c.data["volume_level"] for c in vols]
+    assert levels[0] == 0.8 and levels[-1] == 0.25  # voice first, then music
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=31))  # test mode stops after 30 s
     await hass.async_block_till_done()
     assert pauses and pauses[-1].data["entity_id"] == ["media_player.echo_room"]

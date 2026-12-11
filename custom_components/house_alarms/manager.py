@@ -156,6 +156,7 @@ class AlarmManager:
             "lights": [],
             "music": "",
             "music_minutes": 30,
+            "music_volume": 40,
             "last_result": "Has not run yet",
             "created": dt_util.utcnow().isoformat(),
         }
@@ -277,6 +278,17 @@ class AlarmManager:
             _LOGGER.warning("House Alarms: music needs an Echo in the room; none available")
             return " + music skipped (no Echo in room)"
         command = request if request.lower().startswith("play ") else f"play {request}"
+        mvol = max(1, min(100, int(alarm.get("music_volume") or alarm.get("volume") or 40))) / 100
+
+        async def _set_volume() -> None:
+            try:
+                await self.hass.services.async_call(
+                    "media_player", "volume_set", {"entity_id": echos, "volume_level": mvol}, blocking=True
+                )
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("House Alarms: could not set music volume", exc_info=True)
+
+        await _set_volume()
         played = []
         for echo in echos:
             try:
@@ -291,6 +303,12 @@ class AlarmManager:
                 _LOGGER.warning("House Alarms: music request failed on %s", echo, exc_info=True)
         if not played:
             return " + music failed"
+        # Alexa can reset the level when a new stream starts; apply it again once playing
+        @callback
+        def _again(_now) -> None:
+            self.hass.async_create_task(_set_volume())
+
+        async_call_later(self.hass, 8, _again)
         minutes = 0.5 if test else int(alarm.get("music_minutes") or 0)
         if minutes > 0:
 

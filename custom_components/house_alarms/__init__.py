@@ -67,6 +67,7 @@ FIELDS = {
     vol.Optional("lights"): vol.All(cv.ensure_list, [vol.Any(cv.entity_domain("light"), LIGHT_SCHEMA)]),
     vol.Optional("music"): vol.All(cv.string, vol.Length(max=200)),
     vol.Optional("music_minutes"): vol.All(vol.Coerce(int), vol.Range(min=0, max=240)),
+    vol.Optional("music_volume"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
 }
 ADD_SCHEMA = vol.Schema({vol.Required("owner"): cv.string, **FIELDS})
 UPDATE_SCHEMA = vol.Schema({vol.Required("alarm_id"): cv.string, **FIELDS})

@@ -180,7 +180,7 @@ class HouseAlarmsCard extends HTMLElement {
       this._call("update", { alarm_id: id, lights });
       return;
     }
-    if (field === "volume" || field === "music_minutes") value = Number(value);
+    if (["volume", "music_minutes", "music_volume"].includes(field)) value = Number(value);
     if (field === "label" && !String(value).trim()) return;
     if (field === "time" && !value) return;
     this._call("update", { alarm_id: id, [field]: value });
@@ -315,7 +315,8 @@ class HouseAlarmsCard extends HTMLElement {
         placeholder="e.g. morning acoustic playlist on Spotify" value="${esc(a.music || "")}"></label>
       ${
         a.music
-          ? `<label class="row"><span>Stop</span><select data-field="music_minutes" data-id="${id}">${stopOpts}</select></label>
+          ? `<label class="row"><span>Music volume</span><span class="vol"><input type="range" min="5" max="100" step="5" data-field="music_volume" data-id="${id}" value="${Number(a.music_volume) || 40}"><b>${Number(a.music_volume) || 40}%</b></span></label>
+             <label class="row"><span>Stop</span><select data-field="music_minutes" data-id="${id}">${stopOpts}</select></label>
              <div class="hint">Said to the Echo(s) in “${esc(a.room || "no room")}” as “Alexa, ${esc(
                /^play /i.test(a.music) ? a.music : "play " + a.music
              )}”. Test plays 30 seconds.</div>`
@@ -360,7 +361,7 @@ class HouseAlarmsCard extends HTMLElement {
         <div class="row"><span>Days</span><div class="days">${days}</div></div>
         <label class="row"><span>On days off</span><select data-field="days_off" data-id="${id}">${ruleOpts}</select></label>
         <label class="row"><span>Play in</span><select data-field="room" data-id="${id}">${roomOpts}</select></label>
-        <label class="row"><span>Volume</span><span class="vol"><input type="range" min="5" max="100" step="5" data-field="volume" data-id="${id}" value="${Number(a.volume) || 60}"><b>${Number(a.volume) || 60}%</b></span></label>
+        <label class="row"><span>Voice volume</span><span class="vol"><input type="range" min="5" max="100" step="5" data-field="volume" data-id="${id}" value="${Number(a.volume) || 60}"><b>${Number(a.volume) || 60}%</b></span></label>
         <label class="row"><span>Announcement</span><input type="text" maxlength="255" data-field="announcement" data-id="${id}" value="${esc(a.announcement)}"></label>
         ${lightsHtml}
         ${this._musicSection(a, id)}

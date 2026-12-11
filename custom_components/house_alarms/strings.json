@@ -107,7 +107,8 @@
           "description": "Room name from the integration options."
         },
         "volume": {
-          "name": "Volume (%)"
+          "name": "Voice volume (%)",
+          "description": "Volume for the spoken announcement."
         },
         "announcement": {
           "name": "Announcement"
@@ -129,6 +130,10 @@
         "music_minutes": {
           "name": "Stop music after (minutes)",
           "description": "0 = keep playing."
+        },
+        "music_volume": {
+          "name": "Music volume (%)",
+          "description": "Volume the Echos are set to for the music."
         }
       }
     },
@@ -159,7 +164,8 @@
           "description": "Room name from the integration options."
         },
         "volume": {
-          "name": "Volume (%)"
+          "name": "Voice volume (%)",
+          "description": "Volume for the spoken announcement."
         },
         "announcement": {
           "name": "Announcement"
@@ -181,6 +187,10 @@
         "music_minutes": {
           "name": "Stop music after (minutes)",
           "description": "0 = keep playing."
+        },
+        "music_volume": {
+          "name": "Music volume (%)",
+          "description": "Volume the Echos are set to for the music."
         }
       }
     },

@@ -70,6 +70,7 @@ class NextRingSensor(AlarmEntity, SensorEntity):
             "lights": a.get("lights", []),
             "music": a.get("music", ""),
             "music_minutes": a.get("music_minutes", 30),
+            "music_volume": a.get("music_volume", 40),
             "last_result": a.get("last_result"),
             "created": a.get("created"),
         }
