@@ -448,6 +448,8 @@ select.addlight { flex:1 1 160px; min-width:140px; font: inherit; font-size:13px
 .add { margin: 6px 0 2px; color: var(--primary-color); border-style: dashed; }
 `;
 
-customElements.define("house-alarms-card", HouseAlarmsCard);
+if (!customElements.get("house-alarms-card")) {
+  customElements.define("house-alarms-card", HouseAlarmsCard);
+}
 window.customCards = window.customCards || [];
-window.customCards.push({ type: "house-alarms-card", name: "House Alarms", description: "Alarms with Enabled / Skip next and details" });
+if (!window.customCards.some((c) => c.type === "house-alarms-card")) window.customCards.push({ type: "house-alarms-card", name: "House Alarms", description: "Alarms with Enabled / Skip next and details" });

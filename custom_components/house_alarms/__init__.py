@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 import re
 
@@ -19,6 +20,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import CARD_FILE, DOMAIN, FRONTEND_URL, HOUSE, MAX_LIGHT_MINUTES, RULES, VERSION
 from .manager import AlarmManager
 
+_LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -73,6 +75,36 @@ RING_SCHEMA = vol.Schema({vol.Required("alarm_id"): cv.string, vol.Optional("for
 VACATION_SCHEMA = vol.Schema({vol.Required("on"): cv.boolean})
 
 
+async def _async_register_resource(hass: HomeAssistant) -> bool:
+    """Add/refresh the card as a Lovelace dashboard resource (storage mode).
+
+    Dashboards fetch their resources when they load, so the card is available even if a
+    browser page was opened while Home Assistant was still starting up.
+    """
+    url = f"{FRONTEND_URL}/{CARD_FILE}?v={VERSION}"
+    try:
+        from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
+
+        data = hass.data.get(LOVELACE_DATA)
+        if data is None or getattr(data, "resource_mode", "storage") != "storage":
+            return False
+        res = data.resources
+        if not res.loaded:
+            await res.async_load()
+            res.loaded = True
+        mine = [r for r in res.async_items() if str(r.get("url", "")).startswith(f"{FRONTEND_URL}/{CARD_FILE}")]
+        if not mine:
+            await res.async_create_item({"res_type": "module", "url": url})
+        elif mine[0].get("url") != url:
+            await res.async_update_item(mine[0]["id"], {"res_type": "module", "url": url})
+        for extra in mine[1:]:
+            await res.async_delete_item(extra["id"])
+        return True
+    except Exception:  # noqa: BLE001
+        _LOGGER.warning("House Alarms: could not register the dashboard card resource", exc_info=True)
+        return False
+
+
 def _manager(hass: HomeAssistant) -> AlarmManager:
     mgr = hass.data.get(DOMAIN)
     if mgr is None:
@@ -91,7 +123,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         await hass.http.async_register_static_paths(
             [StaticPathConfig(FRONTEND_URL, str(Path(__file__).parent / "frontend"), False)]
         )
-        add_extra_js_url(hass, f"{FRONTEND_URL}/{CARD_FILE}?v={VERSION}")
+        if not await _async_register_resource(hass):
+            # YAML-mode dashboards (or no lovelace): load the card on every page instead
+            add_extra_js_url(hass, f"{FRONTEND_URL}/{CARD_FILE}?v={VERSION}")
 
     async def add(call: ServiceCall) -> ServiceResponse:
         mgr = _manager(hass)

@@ -16,7 +16,7 @@ or a person's day off — driven by calendars you already have.
 2. Install **House Alarms**, restart Home Assistant.
 3. Settings → Devices & services → Add integration → **House Alarms**.
 
-The card is registered automatically — no Lovelace resource needed.
+The card is registered automatically as a dashboard resource (or loaded globally for YAML-mode dashboards).
 
 ## Options
 
