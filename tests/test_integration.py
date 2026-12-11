@@ -1,0 +1,160 @@
+from datetime import timedelta
+from unittest.mock import patch
+
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
+
+from homeassistant.core import HomeAssistant, ServiceResponse, SupportsResponse
+from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+
+from custom_components.house_alarms.const import DOMAIN
+
+OPTIONS = {
+    "people": [{"key": "scott", "name": "Scott", "kid": False}, {"key": "amelia", "name": "Amelia", "kid": True}],
+    "rooms": {"Kitchen": ["media_player.kitchen"], "Gone": ["media_player.gone"]},
+    "tts_engine": "tts.test",
+    "days_off_calendar": "calendar.days_off",
+    "school_calendar": "",
+    "workday_sensor": "binary_sensor.workday",
+    "repeat": 1,
+    "repeat_delay": 0,
+}
+
+
+@pytest.fixture
+async def setup(hass: HomeAssistant):
+    await async_setup_component(hass, "persistent_notification", {})
+    hass.states.async_set("media_player.kitchen", "idle")
+    hass.states.async_set("binary_sensor.workday", "on")
+    hass.states.async_set("calendar.days_off", "off")
+    events = {"list": []}
+
+    async def get_events(call) -> ServiceResponse:
+        return {"calendar.days_off": {"events": [{"summary": s} for s in events["list"]]}}
+
+    hass.services.async_register("calendar", "get_events", get_events, supports_response=SupportsResponse.ONLY)
+    tts = async_mock_service(hass, "tts", "speak")
+    vol = async_mock_service(hass, "media_player", "volume_set")
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options=OPTIONS)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return {"entry": entry, "tts": tts, "vol": vol, "events": events}
+
+
+async def _add(hass, **data):
+    res = await hass.services.async_call(DOMAIN, "add", data, blocking=True, return_response=True)
+    await hass.async_block_till_done()
+    return res["alarm_id"]
+
+
+def _sensor(hass, alarm_id):
+    for st in hass.states.async_all("sensor"):
+        if st.attributes.get("house_alarms_id") == alarm_id:
+            return st
+    return None
+
+
+async def test_add_update_delete(hass: HomeAssistant, setup):
+    aid = await _add(hass, owner="amelia", label="School", time="06:45", days=[0, 1, 2, 3, 4], room="Kitchen")
+    st = _sensor(hass, aid)
+    assert st is not None
+    assert st.attributes["label"] == "School" and st.attributes["owner_name"] == "Amelia"
+    assert st.attributes["days_off"] == "school"  # kid default
+    assert st.attributes["enabled"] is False
+    reg = er.async_get(hass)
+    switches = [e for e in reg.entities.values() if e.unique_id.startswith(aid)]
+    assert len(switches) == 3  # sensor + enabled + skip_next
+
+    await hass.services.async_call(DOMAIN, "update", {"alarm_id": aid, "enabled": True, "label": "Wake up"}, blocking=True)
+    await hass.async_block_till_done()
+    st = _sensor(hass, aid)
+    assert st.attributes["enabled"] is True and st.attributes["label"] == "Wake up"
+    assert st.state not in ("unknown", "unavailable")  # next ring timestamp
+
+    summary = [s for s in hass.states.async_all("sensor") if s.attributes.get("house_alarms_summary")][0]
+    assert summary.state == "1"
+    assert [o["key"] for o in summary.attributes["owners"]] == ["house", "scott", "amelia"]
+
+    await hass.services.async_call(DOMAIN, "delete", {"alarm_id": aid}, blocking=True)
+    await hass.async_block_till_done()
+    assert _sensor(hass, aid) is None
+    assert not [e for e in reg.entities.values() if e.unique_id.startswith(aid)]
+
+
+async def test_unknown_owner_rejected(hass: HomeAssistant, setup):
+    with pytest.raises(Exception):
+        await hass.services.async_call(DOMAIN, "add", {"owner": "nobody"}, blocking=True, return_response=True)
+
+
+async def test_ring_and_skip_rules(hass: HomeAssistant, setup):
+    aid = await _add(hass, owner="amelia", room="Kitchen", announcement="Hi", enabled=True)
+    ring = lambda force=False: hass.services.async_call(  # noqa: E731
+        DOMAIN, "ring", {"alarm_id": aid, "force": force}, blocking=True, return_response=True
+    )
+    res = await ring()
+    assert "rang in Kitchen" in res["result"]
+    assert setup["tts"][-1].data["media_player_entity_id"] == ["media_player.kitchen"]
+    assert setup["vol"][-1].data["volume_level"] == 0.6
+
+    setup["events"]["list"] = ["Amelia off"]
+    res = await ring()
+    assert "skipped: Days Off: Amelia off" in res["result"]
+    res = await ring(force=True)
+    assert "rang" in res["result"]
+    setup["events"]["list"] = []
+
+    # skip next is consumed only on a day it would ring
+    await hass.services.async_call(DOMAIN, "update", {"alarm_id": aid, "skip_next": True}, blocking=True)
+    hass.states.async_set("binary_sensor.workday", "off")
+    res = await ring()
+    assert "Weekend/holiday" in res["result"]
+    assert _sensor(hass, aid).attributes["skip_next"] is True
+    hass.states.async_set("binary_sensor.workday", "on")
+    res = await ring()
+    assert "Skip next was on" in res["result"]
+    await hass.async_block_till_done()
+    assert _sensor(hass, aid).attributes["skip_next"] is False
+
+    # vacation switch
+    await hass.services.async_call(DOMAIN, "set_vacation", {"on": True}, blocking=True)
+    res = await ring()
+    assert "vacation" in res["result"]
+    await hass.services.async_call(DOMAIN, "set_vacation", {"on": False}, blocking=True)
+
+
+async def test_no_speaker_notifies(hass: HomeAssistant, setup):
+    aid = await _add(hass, owner="scott", room="Gone", enabled=True)
+    res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
+    assert "FAILED" in res["result"]
+
+
+async def test_scheduled_tick_rings(hass: HomeAssistant, setup):
+    now = dt_util.now()
+    target = (now + timedelta(minutes=2)).replace(second=0, microsecond=0)
+    aid = await _add(hass, owner="house", room="Kitchen", enabled=True, days=list(range(7)), time=target.strftime("%H:%M"), days_off="never")
+    before = len(setup["tts"])
+    async_fire_time_changed(hass, target)
+    await hass.async_block_till_done()
+    assert len(setup["tts"]) == before + 1
+    assert "rang" in _sensor(hass, aid).attributes["last_result"]
+
+
+async def test_persistence(hass: HomeAssistant, setup):
+    aid = await _add(hass, owner="scott", label="Gym")
+    entry = setup["entry"]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _sensor(hass, aid).attributes["label"] == "Gym"
+
+
+async def test_config_flow(hass: HomeAssistant):
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert result["type"] == "form"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"people": ["Margaret", {"name": "Scott"}], "rooms": {"Kitchen": ["media_player.k"]}}
+    )
+    assert result["type"] == "create_entry"
+    assert result["options"]["people"][0] == {"key": "margaret", "name": "Margaret", "kid": False}

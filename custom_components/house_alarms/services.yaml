@@ -1,0 +1,98 @@
+add:
+  fields:
+    owner:
+      required: true
+      example: house
+      selector:
+        text:
+    label:
+      example: Bus
+      selector:
+        text:
+    time:
+      example: "08:20"
+      selector:
+        time:
+    days:
+      example: [0, 1, 2, 3, 4]
+      selector:
+        object:
+    days_off:
+      selector:
+        select:
+          options: [school, work, never]
+    room:
+      selector:
+        text:
+    volume:
+      selector:
+        number:
+          min: 1
+          max: 100
+    announcement:
+      selector:
+        text:
+    enabled:
+      selector:
+        boolean:
+    skip_next:
+      selector:
+        boolean:
+update:
+  fields:
+    alarm_id:
+      required: true
+      selector:
+        text:
+    label:
+      selector:
+        text:
+    time:
+      selector:
+        time:
+    days:
+      selector:
+        object:
+    days_off:
+      selector:
+        select:
+          options: [school, work, never]
+    room:
+      selector:
+        text:
+    volume:
+      selector:
+        number:
+          min: 1
+          max: 100
+    announcement:
+      selector:
+        text:
+    enabled:
+      selector:
+        boolean:
+    skip_next:
+      selector:
+        boolean:
+delete:
+  fields:
+    alarm_id:
+      required: true
+      selector:
+        text:
+ring:
+  fields:
+    alarm_id:
+      required: true
+      selector:
+        text:
+    force:
+      default: false
+      selector:
+        boolean:
+set_vacation:
+  fields:
+    "on":
+      required: true
+      selector:
+        boolean:

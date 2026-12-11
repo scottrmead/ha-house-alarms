@@ -1,0 +1,193 @@
+{
+  "title": "House Alarms",
+  "config": {
+    "step": {
+      "user": {
+        "title": "House Alarms",
+        "description": "Set up who has alarms, where they can play, and which calendars decide days off.",
+        "data": {
+          "people": "People",
+          "rooms": "Rooms",
+          "tts_engine": "Text-to-speech engine",
+          "days_off_calendar": "Days Off calendar",
+          "school_calendar": "School calendar",
+          "workday_sensor": "Workday sensor",
+          "repeat": "Times to repeat the announcement",
+          "repeat_delay": "Seconds between repeats"
+        },
+        "data_description": {
+          "people": "List of people, e.g. [{\"name\": \"Amelia\", \"kid\": true}]",
+          "rooms": "Room name to speaker list, e.g. {\"Kitchen\": [\"media_player.kitchen\"]}"
+        }
+      }
+    },
+    "error": {
+      "people_format": "People must be a list of names or {name, kid} objects (not 'house').",
+      "rooms_format": "Rooms must map a room name to a list of media_player entities."
+    },
+    "abort": {
+      "single_instance_allowed": "House Alarms is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "House Alarms",
+        "data": {
+          "people": "People",
+          "rooms": "Rooms",
+          "tts_engine": "Text-to-speech engine",
+          "days_off_calendar": "Days Off calendar",
+          "school_calendar": "School calendar",
+          "workday_sensor": "Workday sensor",
+          "repeat": "Times to repeat the announcement",
+          "repeat_delay": "Seconds between repeats"
+        },
+        "data_description": {
+          "people": "List of people, e.g. [{\"name\": \"Amelia\", \"kid\": true}]",
+          "rooms": "Room name to speaker list, e.g. {\"Kitchen\": [\"media_player.kitchen\"]}"
+        }
+      }
+    },
+    "error": {
+      "people_format": "People must be a list of names or {name, kid} objects (not 'house').",
+      "rooms_format": "Rooms must map a room name to a list of media_player entities."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "next_ring": {
+        "name": "Next ring"
+      },
+      "summary": {
+        "name": "Alarms"
+      }
+    },
+    "switch": {
+      "enabled": {
+        "name": "Enabled"
+      },
+      "skip_next": {
+        "name": "Skip next"
+      },
+      "vacation": {
+        "name": "House vacation"
+      }
+    }
+  },
+  "services": {
+    "add": {
+      "name": "Add alarm",
+      "description": "Create an alarm. Returns its alarm_id.",
+      "fields": {
+        "owner": {
+          "name": "Owner",
+          "description": "'house' or a person key."
+        },
+        "label": {
+          "name": "Name"
+        },
+        "time": {
+          "name": "Time"
+        },
+        "days": {
+          "name": "Days",
+          "description": "List of weekdays, 0 = Monday .. 6 = Sunday."
+        },
+        "days_off": {
+          "name": "On days off",
+          "description": "school = skip No School days, weekends and holidays; work = skip weekends and holidays; never = ignore calendars."
+        },
+        "room": {
+          "name": "Play in",
+          "description": "Room name from the integration options."
+        },
+        "volume": {
+          "name": "Volume (%)"
+        },
+        "announcement": {
+          "name": "Announcement"
+        },
+        "enabled": {
+          "name": "Enabled"
+        },
+        "skip_next": {
+          "name": "Skip next"
+        }
+      }
+    },
+    "update": {
+      "name": "Update alarm",
+      "description": "Change any settings of an alarm.",
+      "fields": {
+        "alarm_id": {
+          "name": "Alarm ID",
+          "description": "house_alarms_id attribute of the alarm's Next ring sensor."
+        },
+        "label": {
+          "name": "Name"
+        },
+        "time": {
+          "name": "Time"
+        },
+        "days": {
+          "name": "Days",
+          "description": "List of weekdays, 0 = Monday .. 6 = Sunday."
+        },
+        "days_off": {
+          "name": "On days off",
+          "description": "school = skip No School days, weekends and holidays; work = skip weekends and holidays; never = ignore calendars."
+        },
+        "room": {
+          "name": "Play in",
+          "description": "Room name from the integration options."
+        },
+        "volume": {
+          "name": "Volume (%)"
+        },
+        "announcement": {
+          "name": "Announcement"
+        },
+        "enabled": {
+          "name": "Enabled"
+        },
+        "skip_next": {
+          "name": "Skip next"
+        }
+      }
+    },
+    "delete": {
+      "name": "Delete alarm",
+      "description": "Delete an alarm and its entities.",
+      "fields": {
+        "alarm_id": {
+          "name": "Alarm ID",
+          "description": "house_alarms_id attribute of the alarm's Next ring sensor."
+        }
+      }
+    },
+    "ring": {
+      "name": "Ring alarm",
+      "description": "Run an alarm now (applies day-off rules unless force).",
+      "fields": {
+        "alarm_id": {
+          "name": "Alarm ID",
+          "description": "house_alarms_id attribute of the alarm's Next ring sensor."
+        },
+        "force": {
+          "name": "Force",
+          "description": "Ring even if today is a day off (test)."
+        }
+      }
+    },
+    "set_vacation": {
+      "name": "Set house vacation",
+      "description": "Silence all alarms while on.",
+      "fields": {
+        "on": {
+          "name": "On"
+        }
+      }
+    }
+  }
+}

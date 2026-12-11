@@ -1,0 +1,25 @@
+{
+  "domain": "house_alarms",
+  "name": "House Alarms",
+  "codeowners": [
+    "@scottrmead"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "after_dependencies": [
+    "http",
+    "frontend",
+    "calendar",
+    "tts",
+    "media_player",
+    "workday",
+    "persistent_notification"
+  ],
+  "documentation": "https://github.com/scottrmead/ha-house-alarms",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/scottrmead/ha-house-alarms/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}
