@@ -113,6 +113,18 @@
         },
         "skip_next": {
           "name": "Skip next"
+        },
+        "lights": {
+          "name": "Lights",
+          "description": "Lights to turn on when the alarm goes off."
+        },
+        "light_brightness": {
+          "name": "Light brightness (%)",
+          "description": "Target brightness for dimmable lights."
+        },
+        "light_ramp": {
+          "name": "Light ramp (minutes)",
+          "description": "Dimmable lights start this many minutes early and brighten gradually to the target at alarm time. 0 = turn on at alarm time."
         }
       }
     },
@@ -153,6 +165,18 @@
         },
         "skip_next": {
           "name": "Skip next"
+        },
+        "lights": {
+          "name": "Lights",
+          "description": "Lights to turn on when the alarm goes off."
+        },
+        "light_brightness": {
+          "name": "Light brightness (%)",
+          "description": "Target brightness for dimmable lights."
+        },
+        "light_ramp": {
+          "name": "Light ramp (minutes)",
+          "description": "Dimmable lights start this many minutes early and brighten gradually to the target at alarm time. 0 = turn on at alarm time."
         }
       }
     },

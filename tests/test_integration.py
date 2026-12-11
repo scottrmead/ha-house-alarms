@@ -158,3 +158,57 @@ async def test_config_flow(hass: HomeAssistant):
     )
     assert result["type"] == "create_entry"
     assert result["options"]["people"][0] == {"key": "margaret", "name": "Margaret", "kid": False}
+
+
+@pytest.fixture
+def lights(hass):
+    hass.states.async_set("light.dim", "off", {"supported_color_modes": ["brightness"]})
+    hass.states.async_set("light.plain", "off", {"supported_color_modes": ["onoff"]})
+    return async_mock_service(hass, "light", "turn_on")
+
+
+async def test_lights_on_at_ring(hass: HomeAssistant, setup, lights):
+    aid = await _add(hass, owner="scott", room="Kitchen", lights=["light.dim", "light.plain"], light_brightness=70, enabled=True)
+    res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
+    assert "+ 2 lights" in res["result"]
+    calls = {tuple(c.data["entity_id"]): c.data for c in lights}
+    assert calls[("light.dim",)]["brightness_pct"] == 70
+    assert "brightness_pct" not in calls[("light.plain",)]
+
+
+async def test_lights_only_no_sound(hass: HomeAssistant, setup, lights):
+    aid = await _add(hass, owner="scott", room="", lights=["light.plain"], enabled=True)
+    before = len(setup["tts"])
+    res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
+    assert "lights on" in res["result"] and len(setup["tts"]) == before
+
+
+async def test_ramp_starts_early_and_respects_days_off(hass: HomeAssistant, setup, lights):
+    now = dt_util.now().replace(second=0, microsecond=0)
+    alarm_at = now + timedelta(minutes=12)
+    aid = await _add(
+        hass, owner="scott", room="Kitchen", enabled=True, days=list(range(7)), days_off="work",
+        time=alarm_at.strftime("%H:%M"), lights=["light.dim", "light.plain"], light_brightness=100, light_ramp=10,
+    )
+    ramp_start = alarm_at - timedelta(minutes=10)
+
+    async def fast_sleep(_s):
+        hass.states.async_set("light.dim", "on", {"supported_color_modes": ["brightness"]})
+
+    with patch("custom_components.house_alarms.manager.asyncio.sleep", fast_sleep):
+        async_fire_time_changed(hass, ramp_start)
+        await hass.async_block_till_done()
+    ramp_calls = [c for c in lights if c.data.get("entity_id") == ["light.dim"]]
+    assert len(ramp_calls) > 5
+    assert ramp_calls[0].data["brightness_pct"] == 1 and ramp_calls[-1].data["brightness_pct"] == 100
+    assert not [c for c in lights if c.data.get("entity_id") == ["light.plain"]]  # on/off waits for alarm time
+
+    # a day off: no ramp at all
+    lights.clear()
+    await hass.services.async_call(DOMAIN, "update", {"alarm_id": aid, "days_off": "work"}, blocking=True)
+    hass.states.async_set("binary_sensor.workday", "off")
+    tomorrow_start = ramp_start + timedelta(days=1)
+    with patch("custom_components.house_alarms.manager.asyncio.sleep", fast_sleep):
+        async_fire_time_changed(hass, tomorrow_start)
+        await hass.async_block_till_done()
+    assert not lights

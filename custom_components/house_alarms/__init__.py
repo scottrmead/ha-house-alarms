@@ -16,7 +16,7 @@ from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CARD_FILE, DOMAIN, FRONTEND_URL, HOUSE, RULES, VERSION
+from .const import CARD_FILE, DOMAIN, FRONTEND_URL, HOUSE, MAX_RAMP_MINUTES, RULES, VERSION
 from .manager import AlarmManager
 
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
@@ -52,6 +52,9 @@ FIELDS = {
     vol.Optional("announcement"): vol.All(cv.string, vol.Length(max=255)),
     vol.Optional("enabled"): cv.boolean,
     vol.Optional("skip_next"): cv.boolean,
+    vol.Optional("lights"): vol.All(cv.ensure_list, [cv.entity_domain("light")]),
+    vol.Optional("light_brightness"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+    vol.Optional("light_ramp"): vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_RAMP_MINUTES)),
 }
 ADD_SCHEMA = vol.Schema({vol.Required("owner"): cv.string, **FIELDS})
 UPDATE_SCHEMA = vol.Schema({vol.Required("alarm_id"): cv.string, **FIELDS})

@@ -38,6 +38,23 @@ add:
     skip_next:
       selector:
         boolean:
+    lights:
+      selector:
+        entity:
+          domain: light
+          multiple: true
+    light_brightness:
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    light_ramp:
+      selector:
+        number:
+          min: 0
+          max: 120
+          unit_of_measurement: min
 update:
   fields:
     alarm_id:
@@ -74,6 +91,23 @@ update:
     skip_next:
       selector:
         boolean:
+    lights:
+      selector:
+        entity:
+          domain: light
+          multiple: true
+    light_brightness:
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    light_ramp:
+      selector:
+        number:
+          min: 0
+          max: 120
+          unit_of_measurement: min
 delete:
   fields:
     alarm_id:

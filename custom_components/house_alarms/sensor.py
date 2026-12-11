@@ -67,6 +67,9 @@ class NextRingSensor(AlarmEntity, SensorEntity):
             "announcement": a.get("announcement"),
             "enabled": a.get("enabled", False),
             "skip_next": a.get("skip_next", False),
+            "lights": a.get("lights", []),
+            "light_brightness": a.get("light_brightness", 100),
+            "light_ramp": a.get("light_ramp", 0),
             "last_result": a.get("last_result"),
             "created": a.get("created"),
         }

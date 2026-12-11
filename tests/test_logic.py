@@ -71,3 +71,14 @@ def test_next_ring_and_due():
     assert is_due(a, later)
     assert not is_due(alarm(enabled=False), later)
     assert next_ring(alarm(enabled=False), now) is None
+
+
+def test_dimmable_and_ramp_plan():
+    from custom_components.house_alarms.logic import is_dimmable, ramp_plan
+
+    assert is_dimmable(["brightness"]) and is_dimmable(["color_temp", "xy"])
+    assert not is_dimmable(["onoff"]) and not is_dimmable(None)
+    assert ramp_plan(80, 0) == [(0, 80)]
+    plan = ramp_plan(100, 10)
+    assert plan[0] == (0, 1) and plan[-1] == (600, 100)
+    assert all(a[0] < b[0] and a[1] <= b[1] for a, b in zip(plan, plan[1:]))

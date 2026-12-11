@@ -106,3 +106,26 @@ def is_due(alarm: dict, now: datetime) -> bool:
         return False
     hh, mm = parse_time(alarm["time"])
     return now.hour == hh and now.minute == mm and now.weekday() in set(alarm.get("days", []))
+
+
+def is_dimmable(supported_color_modes) -> bool:
+    """A light is dimmable unless it only supports on/off."""
+    modes = set(supported_color_modes or [])
+    return bool(modes - {"onoff"})
+
+
+def ramp_plan(target_pct: int, ramp_minutes: int, step_seconds: int = 30) -> list[tuple[int, int]]:
+    """[(seconds_from_ramp_start, brightness_pct), ...] ending at target at ramp end."""
+    total = max(0, int(ramp_minutes)) * 60
+    target = max(1, min(100, int(target_pct)))
+    if total <= 0:
+        return [(0, target)]
+    steps = max(1, min(120, total // step_seconds))
+    interval = total / steps
+    out, last = [], 0
+    for i in range(0, steps + 1):
+        pct = max(1, round(target * i / steps))
+        if pct != last or i == steps:
+            out.append((round(i * interval), pct))
+            last = pct
+    return out
