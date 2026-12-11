@@ -67,7 +67,10 @@ def _normalize(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, st
             if key == HOUSE:
                 errors[CONF_PEOPLE] = "people_format"
                 break
-            people.append({"key": key, "name": p["name"], "kid": bool(p.get("kid", False))})
+            entry = {"key": key, "name": p["name"], "kid": bool(p.get("kid", False))}
+            if p.get("aliases"):
+                entry["aliases"] = [str(a) for a in (p["aliases"] if isinstance(p["aliases"], list) else [p["aliases"]])]
+            people.append(entry)
     rooms = out.get(CONF_ROOMS) or {}
     if not isinstance(rooms, dict) or not all(isinstance(v, list) for v in rooms.values()):
         errors[CONF_ROOMS] = "rooms_format"

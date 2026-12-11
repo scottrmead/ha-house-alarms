@@ -1,3 +1,4 @@
+import asyncio
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -162,21 +163,47 @@ async def test_config_flow(hass: HomeAssistant):
 
 @pytest.fixture
 def lights(hass):
+    """Records turn_on (brightness_pct) and turn_off (as pct 0) in one list."""
     hass.states.async_set("light.dim", "off", {"supported_color_modes": ["brightness"]})
     hass.states.async_set("light.plain", "off", {"supported_color_modes": ["onoff"]})
-    return async_mock_service(hass, "light", "turn_on")
+    calls = async_mock_service(hass, "light", "turn_on")
+    offs = async_mock_service(hass, "light", "turn_off")
+
+    class Both(list):
+        def clear(self):
+            calls.clear(); offs.clear()
+
+        def __iter__(self):
+            return iter(sorted(calls + offs, key=lambda c: c.time_fired if hasattr(c, "time_fired") else 0))
+
+        def __len__(self):
+            return len(calls) + len(offs)
+
+        def __bool__(self):
+            return bool(calls or offs)
+
+    b = Both()
+    b.on, b.off = calls, offs
+    return b
 
 
 async def test_test_button_lights_to_target(hass: HomeAssistant, setup, lights):
     aid = await _add(hass, owner="scott", room="Kitchen", enabled=True,
                      lights=[{"entity_id": "light.dim", "brightness": 70, "offset": -10, "duration": 10}, "light.plain"])
-    res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
+    real_sleep = asyncio.sleep
+
+    async def no_wait(_s):
+        await real_sleep(0)
+
+    with patch("custom_components.house_alarms.manager.asyncio.sleep", no_wait):
+        res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
+        await hass.async_block_till_done()
     assert "+ 2 lights" in res["result"]
-    calls = {tuple(c.data["entity_id"]): c.data for c in lights}
+    calls = {tuple(c.data["entity_id"]): c.data for c in lights.on}
     assert calls[("light.dim",)]["brightness_pct"] == 70
     assert "brightness_pct" not in calls[("light.plain",)]
     st = _sensor(hass, aid)
-    assert st.attributes["lights"][1] == {"entity_id": "light.plain", "offset": 0, "brightness": 100, "duration": 0}
+    assert st.attributes["lights"][1] == {"entity_id": "light.plain", "offset": 0, "brightness": 100, "duration": 0, "start_brightness": 0}
 
 
 async def test_lights_only_no_sound(hass: HomeAssistant, setup, lights):
@@ -216,16 +243,18 @@ async def test_light_offsets_before_at_after(hass: HomeAssistant, setup, lights)
     )
     # 20 minutes before: the dimmer ramps 1% -> 80%
     await _fire(hass, alarm_at - timedelta(minutes=20))
-    dim = [c.data["brightness_pct"] for c in lights if c.data["entity_id"] == ["light.dim"]]
-    assert dim[0] == 1 and dim[-1] == 80 and len(dim) > 10
-    assert not [c for c in lights if c.data["entity_id"] == ["light.plain"]]
+    assert [c.data["entity_id"] for c in lights.off] == [["light.dim"]]  # starts from off
+    dim = [c.data["brightness_pct"] for c in lights.on if c.data["entity_id"] == ["light.dim"]]
+    assert dim[0] <= 5 and dim[-1] == 80 and len(dim) > 10
+    assert not [c for c in lights.on if c.data["entity_id"] == ["light.plain"]]
     # at alarm time nothing new for the lights
     lights.clear()
     await _fire(hass, alarm_at)
     assert not lights
-    # 10 minutes after: the on/off light
+    # 10 minutes after: the on/off light blinks off then on
     await _fire(hass, alarm_at + timedelta(minutes=10))
-    assert [c.data for c in lights] == [{"entity_id": ["light.plain"]}]
+    assert [c.data for c in lights.off] == [{"entity_id": ["light.plain"]}]
+    assert [c.data for c in lights.on] == [{"entity_id": ["light.plain"]}]
 
 
 async def test_light_skipped_on_day_off_and_skip_next_used_once(hass: HomeAssistant, setup, lights, freezer):
@@ -245,3 +274,24 @@ async def test_light_skipped_on_day_off_and_skip_next_used_once(hass: HomeAssist
     # next day it rings normally
     await _fire(hass, alarm_at + timedelta(days=1) - timedelta(minutes=15), freezer)
     assert lights
+
+
+async def test_bus_style_light_already_on_goes_dark_then_ramps(hass: HomeAssistant, setup, lights):
+    hass.states.async_set("light.kitchen", "on", {"supported_color_modes": ["brightness"], "brightness": 255})
+    now = dt_util.now().replace(second=0, microsecond=0)
+    alarm_at = now + timedelta(minutes=5)
+    await _add(
+        hass, owner="house", room="Kitchen", enabled=True, days=list(range(7)), days_off="never",
+        time=alarm_at.strftime("%H:%M"),
+        lights=[{"entity_id": "light.kitchen", "offset": 0, "start_brightness": 0, "brightness": 100, "duration": 1}],
+    )
+
+    async def sleep_keep_on(_s):
+        hass.states.async_set("light.kitchen", "on", {"supported_color_modes": ["brightness"]})
+
+    with patch("custom_components.house_alarms.manager.asyncio.sleep", sleep_keep_on):
+        async_fire_time_changed(hass, alarm_at)
+        await hass.async_block_till_done()
+    assert [c.data["entity_id"] for c in lights.off] == [["light.kitchen"]]
+    pcts = [c.data["brightness_pct"] for c in lights.on if c.data["entity_id"] == ["light.kitchen"]]
+    assert pcts[0] <= 5 and pcts[-1] == 100 and len(pcts) >= 20  # ~2 s steps over 1 minute

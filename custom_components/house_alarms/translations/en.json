@@ -116,7 +116,7 @@
         },
         "lights": {
           "name": "Lights",
-          "description": "List of lights. Each: entity_id, offset (minutes; negative = before the alarm, positive = after), brightness (%), duration (minutes to reach the brightness; 0 = immediately). A plain entity id turns on at alarm time at 100%."
+          "description": "List of lights. Each: entity_id, offset (minutes; negative = before the alarm, positive = after), start_brightness (% at start, 0 = off; applied even if the light is already on), brightness (target %), duration (minutes to go from start to target; 0 = immediately)."
         }
       }
     },
@@ -160,7 +160,7 @@
         },
         "lights": {
           "name": "Lights",
-          "description": "List of lights. Each: entity_id, offset (minutes; negative = before the alarm, positive = after), brightness (%), duration (minutes to reach the brightness; 0 = immediately). A plain entity id turns on at alarm time at 100%."
+          "description": "List of lights. Each: entity_id, offset (minutes; negative = before the alarm, positive = after), start_brightness (% at start, 0 = off; applied even if the light is already on), brightness (target %), duration (minutes to go from start to target; 0 = immediately)."
         }
       }
     },

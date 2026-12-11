@@ -30,6 +30,8 @@ function fmtDays(days) {
 
 const OFFSETS = [-60, -45, -30, -20, -15, -10, -5, 0, 5, 10, 15, 20, 30, 45, 60];
 const DURATIONS = [0, 1, 2, 5, 10, 15, 20, 30, 45, 60];
+const LEVELS = [0, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+const lvlLabel = (p) => (p === 0 ? "Off" : `${p}%`);
 const offLabel = (m) => (m === 0 ? "At alarm time" : m < 0 ? `${-m} min before` : `${m} min after`);
 const durLabel = (m) => (m === 0 ? "Instantly" : `Over ${m} min`);
 function isDimmable(st) {
@@ -164,7 +166,7 @@ class HouseAlarmsCard extends HTMLElement {
       const a = this._data().alarms.find((x) => x.house_alarms_id === id);
       const cur = a.lights || [];
       if (cur.some((l) => l.entity_id === value)) return;
-      const lights = [...cur, { entity_id: value, offset: 0, brightness: 100, duration: 0 }];
+      const lights = [...cur, { entity_id: value, offset: 0, start_brightness: 0, brightness: 100, duration: 0 }];
       el.value = "";
       this._call("update", { alarm_id: id, lights });
       return;
@@ -257,15 +259,22 @@ class HouseAlarmsCard extends HTMLElement {
         const st = states[e];
         const dim = isDimmable(st);
         const kind = !st ? "missing" : dim ? "dimmer" : "on/off";
+        const from = Number(l.start_brightness) || 0;
         const start = a.time ? addMinutes(a.time, l.offset || 0) : "";
-        const done = a.time ? addMinutes(a.time, (l.offset || 0) + (dim ? l.duration || 0 : 0)) : "";
-        const hint = !a.time
-          ? ""
-          : dim
-          ? l.duration
-            ? `Starts ${fmtTime(start)}, reaches ${l.brightness}% at ${fmtTime(done)}`
-            : `${l.brightness}% at ${fmtTime(start)}`
-          : `On at ${fmtTime(start)}`;
+        const done = a.time ? addMinutes(a.time, (l.offset || 0) + (l.duration || 0)) : "";
+        let hint = "";
+        if (a.time && dim) {
+          hint = l.duration
+            ? `${fmtTime(start)}: ${lvlLabel(from)} → ${l.brightness}% by ${fmtTime(done)}`
+            : from !== l.brightness
+            ? `${fmtTime(start)}: ${lvlLabel(from)}, then straight to ${l.brightness}%`
+            : `${l.brightness}% at ${fmtTime(start)}`;
+        } else if (a.time) {
+          hint = from === 0
+            ? `Off at ${fmtTime(start)}, back on ${l.duration ? `at ${fmtTime(done)}` : "a moment later"}`
+            : `On at ${fmtTime(start)}`;
+        }
+        hint += " (applied even if the light is already on)";
         const d = `data-field="light" data-id="${id}" data-light="${esc(e)}"`;
         return `<div class="light">
           <div class="lhead"><ha-icon icon="mdi:lightbulb${dim ? "-on-outline" : "-outline"}"></ha-icon><b>${esc(name(e))}</b><i>${kind}</i>
@@ -274,9 +283,11 @@ class HouseAlarmsCard extends HTMLElement {
             <label>Start<select ${d} data-key="offset">${opts(OFFSETS, l.offset || 0, offLabel)}</select></label>
             ${
               dim
-                ? `<label>Brightness<span class="vol"><input type="range" min="5" max="100" step="5" ${d} data-key="brightness" value="${l.brightness}"><b>${l.brightness}%</b></span></label>
-                   <label>Fade in<select ${d} data-key="duration">${opts(DURATIONS, l.duration || 0, durLabel)}</select></label>`
-                : ""
+                ? `<label>From<select ${d} data-key="start_brightness">${opts(LEVELS, from, lvlLabel)}</select></label>
+                   <label>To<select ${d} data-key="brightness">${opts(LEVELS.filter((x) => x > 0), l.brightness, lvlLabel)}</select></label>
+                   <label>Fade<select ${d} data-key="duration">${opts(DURATIONS, l.duration || 0, durLabel)}</select></label>`
+                : `<label>From<select ${d} data-key="start_brightness"><option value="0" ${from === 0 ? "selected" : ""}>Off (blink)</option><option value="100" ${from ? "selected" : ""}>On</option></select></label>
+                   ${from === 0 ? `<label>Back on<select ${d} data-key="duration">${opts(DURATIONS, l.duration || 0, (m) => (m ? `After ${m} min` : "Right away"))}</select></label>` : ""}`
             }
           </div>
           <div class="hint">${esc(hint)}</div>
@@ -393,7 +404,7 @@ ha-card { overflow: hidden; }
 .lhead ha-icon { --mdc-icon-size:18px; color: var(--secondary-text-color); }
 .x { border:none; background:none; color: var(--secondary-text-color); cursor:pointer; font-size:18px; line-height:1; padding:0 4px; }
 .lctl { display:flex; flex-wrap:wrap; gap:8px 14px; }
-.lctl label { display:flex; flex-direction:column; gap:2px; font-size:12px; color: var(--secondary-text-color); flex:1 1 140px; }
+.lctl label { display:flex; flex-direction:column; gap:2px; font-size:12px; color: var(--secondary-text-color); flex:1 1 90px; }
 .lctl select { font: inherit; font-size:14px; color: var(--primary-text-color); background: var(--card-background-color);
   border:1px solid var(--divider-color); border-radius:6px; padding:5px 6px; }
 .light .hint { padding-left:0; }

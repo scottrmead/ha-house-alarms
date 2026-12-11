@@ -35,10 +35,11 @@ def _first(pattern: str, events: list[str]) -> str | None:
     return None
 
 
-def _name_match(name: str, events: list[str]) -> str | None:
-    if not name:
+def _name_match(name, events: list[str]) -> str | None:
+    names = [n for n in ([name] if isinstance(name, str) else (name or [])) if n]
+    if not names:
         return None
-    rx = re.compile(r"\b" + re.escape(name) + r"\b", re.IGNORECASE)
+    rx = re.compile(r"\b(" + "|".join(re.escape(n) for n in names) + r")\b", re.IGNORECASE)
     for ev in events:
         if rx.search(ev or ""):
             return ev
@@ -48,7 +49,7 @@ def _name_match(name: str, events: list[str]) -> str | None:
 def skip_reason(
     alarm: dict,
     ctx: DayContext,
-    owner_name: str | None,
+    owner_name,  # str or list of names/aliases
     owner_is_kid: bool,
 ) -> str | None:
     """Return why this alarm should NOT ring today, or None to ring.
@@ -114,19 +115,24 @@ def is_dimmable(supported_color_modes) -> bool:
     return bool(modes - {"onoff"})
 
 
-def ramp_plan(target_pct: int, ramp_minutes: int, step_seconds: int = 30) -> list[tuple[int, int]]:
-    """[(seconds_from_ramp_start, brightness_pct), ...] ending at target at ramp end."""
-    total = max(0, int(ramp_minutes)) * 60
+def ramp_plan(target_pct: int, ramp_minutes: float, start_pct: int = 0) -> list[tuple[float, int]]:
+    """[(seconds_from_start, brightness_pct), ...]; first step is the start level (0 = off),
+    last step is the target at the end of the ramp. Steps are ~1/30 of the ramp (2-30 s)."""
     target = max(1, min(100, int(target_pct)))
+    start = max(0, min(100, int(start_pct)))
+    total = max(0.0, float(ramp_minutes)) * 60
     if total <= 0:
-        return [(0, target)]
-    steps = max(1, min(120, total // step_seconds))
-    interval = total / steps
-    out, last = [], 0
-    for i in range(0, steps + 1):
-        pct = max(1, round(target * i / steps))
+        return [(0, start), (2, target)] if start != target else [(0, target)]
+    step = max(2.0, min(30.0, total / 30))
+    steps = max(1, round(total / step))
+    out: list[tuple[float, int]] = [(0, start)]
+    last = start
+    for i in range(1, steps + 1):
+        pct = round(start + (target - start) * i / steps)
+        if pct == 0:
+            continue
         if pct != last or i == steps:
-            out.append((round(i * interval), pct))
+            out.append((round(i * total / steps, 1), pct))
             last = pct
     return out
 
@@ -147,5 +153,6 @@ def normalize_lights(lights, default_brightness: int = 100, default_ramp: int = 
             "offset": int(item.get("offset", 0) or 0),
             "brightness": max(1, min(100, int(item.get("brightness", 100) or 100))),
             "duration": max(0, int(item.get("duration", 0) or 0)),
+            "start_brightness": max(0, min(100, int(item.get("start_brightness", 0) or 0))),
         })
     return out

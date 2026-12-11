@@ -22,7 +22,7 @@ The card is registered automatically — no Lovelace resource needed.
 
 | Option | Example |
 |---|---|
-| People | `[{"name": "Scott"}, {"name": "Amelia", "kid": true}]` |
+| People | `[{"name": "Mom and Dad", "aliases": ["Parents"]}, {"name": "Amelia", "kid": true}]` |
 | Rooms | `{"Kitchen": ["media_player.kitchen"], "Whole house": ["media_player.kitchen", "media_player.office"]}` |
 | Text-to-speech engine | `tts.piper` |
 | Days Off calendar | `calendar.days_off` (a Local Calendar) |
@@ -31,6 +31,8 @@ The card is registered automatically — no Lovelace resource needed.
 | Repeat / delay | announce 2×, 8 s apart |
 
 ## Days-off rules
+
+People can have `aliases` (e.g. `Parents`) that also match Days Off events.
 
 Each alarm has an **On days off** rule:
 
@@ -48,14 +50,16 @@ Always, regardless of rule (except *never*), an alarm skips when the Days Off ca
 Each alarm can control any number of lights, each with its own timing:
 
 - **Start** – minutes before the alarm (e.g. 20 min before), at alarm time, or after it (e.g. 10 min after).
-- **Brightness** – target level for dimmable lights.
-- **Fade in** – how long a dimmer takes to get from 1% to the target (0 = straight to target).
+- **From** – the level the light jumps to at its start time (default **Off**), *even if it is already on*.
+- **To** – target level.
+- **Fade** – how long to go from *From* to *To* (0 = a quick blink to the target).
 
-On/off lights simply turn on at their start time. If someone switches a light off during a fade, it's
+That makes attention-getters possible: kitchen lights that are normally on go dark when the bus
+alarm starts, then fade back up. On/off lights can blink (off, then back on right away or after N minutes). If someone switches a light off during a fade, it's
 left off. Day-off rules are decided once per alarm occurrence — at the earliest light start — so lights
 don't come on for a skipped alarm, and *Skip next* is used exactly once.
 
-Service format: `lights: [{"entity_id": "light.bedroom", "offset": -20, "brightness": 80, "duration": 20}]`.
+Service format: `lights: [{"entity_id": "light.kitchen", "offset": 0, "start_brightness": 0, "brightness": 100, "duration": 1}]`.
 
 ## Card
 

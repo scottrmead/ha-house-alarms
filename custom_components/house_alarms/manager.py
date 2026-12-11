@@ -121,6 +121,12 @@ class AlarmManager:
                 return p.get("name") or owner
         return owner
 
+    def owner_names(self, owner: str) -> list[str]:
+        for p in self.people:
+            if p.get("key") == owner:
+                return [p.get("name") or owner, *(p.get("aliases") or [])]
+        return [owner]
+
     def owner_is_kid(self, owner: str) -> bool:
         return any(p.get("key") == owner and p.get("kid") for p in self.people)
 
@@ -251,7 +257,7 @@ class AlarmManager:
             return cached[1]
         owner = alarm.get("owner", HOUSE)
         ctx = await self._day_context(occ.date())
-        reason = skip_reason(alarm, ctx, self.owner_name(owner), self.owner_is_kid(owner))
+        reason = skip_reason(alarm, ctx, self.owner_names(owner), self.owner_is_kid(owner))
         if reason is None and alarm.get("skip_next"):
             reason = "Skip next was on"
             alarm["skip_next"] = False
@@ -279,42 +285,62 @@ class AlarmManager:
             _LOGGER.warning("House Alarms: could not turn on %s", entity_id, exc_info=True)
 
     async def _lights_now(self, alarm: dict[str, Any]) -> list[str]:
-        """Test helper: every light straight to its target."""
-        done = []
+        """Test: run every light's sequence right now (ignoring its start offset)."""
+        started = []
         for light in alarm.get("lights") or []:
-            dim = self._is_dimmable(light["entity_id"])
-            if dim is None:
+            if self._is_dimmable(light["entity_id"]) is None:
                 continue
-            await self._light_set(light["entity_id"], light["brightness"] if dim else None)
-            done.append(light["entity_id"])
-        return done
+            self.hass.async_create_task(self._light_sequence(alarm["id"], dict(light), test=True))
+            started.append(light["entity_id"])
+        return started
+
+    async def _light_off(self, entity_id: str) -> None:
+        try:
+            await self.hass.services.async_call("light", "turn_off", {"entity_id": [entity_id]}, blocking=True)
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("House Alarms: could not turn off %s", entity_id, exc_info=True)
 
     async def _run_light(self, alarm_id: str, light: dict[str, Any], occ: datetime) -> None:
-        """Start one light for an alarm occurrence: ramp a dimmer, or switch an on/off light."""
+        """At the light's start time: jump to its start level (even if it was on),
+        then fade to the target over `duration` minutes. On/off lights: start state,
+        then on after `duration`."""
         alarm = self.alarms.get(alarm_id)
         if not alarm or await self._decide(alarm_id, alarm, occ):
             return  # deleted, or a day off (the ring records the skip)
+        await self._light_sequence(alarm_id, light)
+
+    async def _light_sequence(self, alarm_id: str, light: dict[str, Any], test: bool = False) -> None:
         ent = light["entity_id"]
         dim = self._is_dimmable(ent)
         if dim is None:
             _LOGGER.warning("House Alarms: light %s is unavailable", ent)
             return
-        if not dim:
-            await self._light_set(ent, None)
-            return
-        target = light["brightness"]
-        plan = ramp_plan(target, light.get("duration", 0))
-        start = dt_util.now()
-        for i, (offset, pct) in enumerate(plan):
-            wait = (start + timedelta(seconds=offset) - dt_util.now()).total_seconds()
+        start_pct = int(light.get("start_brightness", 0))
+        duration = int(light.get("duration", 0))
+        if dim:
+            plan = ramp_plan(light["brightness"], duration, start_pct)
+        else:
+            # on/off: start state now, on at the end (a blink when it was on and start is off)
+            plan = [(0, start_pct)] + ([(max(2, duration * 60), 100)] if start_pct == 0 else [])
+        t0 = dt_util.now()
+        last_on_at: datetime | None = None
+        for offset, pct in plan:
+            wait = (t0 + timedelta(seconds=offset) - dt_util.now()).total_seconds()
             if wait > 0:
                 await asyncio.sleep(wait)
             alarm = self.alarms.get(alarm_id)
-            if not alarm or not alarm.get("enabled"):
+            if not alarm or (not test and not alarm.get("enabled")):
                 return
-            if i > 0 and (st := self.hass.states.get(ent)) and st.state == "off":
-                return  # someone turned it off during the ramp: leave it off
-            await self._light_set(ent, pct, 2 if len(plan) > 1 else None)
+            # someone switched it off during the fade (not our own "start off"): leave it off
+            if last_on_at and (dt_util.now() - last_on_at).total_seconds() > 5:
+                if (st := self.hass.states.get(ent)) and st.state == "off":
+                    return
+            if pct <= 0:
+                await self._light_off(ent)
+                last_on_at = None
+            else:
+                await self._light_set(ent, pct if dim else None, 1 if dim and offset else None)
+                last_on_at = last_on_at or dt_util.now()
 
     async def async_ring(self, alarm_id: str, force: bool = False, occurrence: datetime | None = None) -> str:
         """Decide and ring. Returns the result text."""

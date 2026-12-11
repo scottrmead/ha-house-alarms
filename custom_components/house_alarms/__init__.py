@@ -48,6 +48,7 @@ LIGHT_SCHEMA = vol.Schema(
         vol.Optional("offset", default=0): vol.All(vol.Coerce(int), vol.Range(min=-MAX_LIGHT_MINUTES, max=MAX_LIGHT_MINUTES)),
         vol.Optional("brightness", default=100): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
         vol.Optional("duration", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_LIGHT_MINUTES)),
+        vol.Optional("start_brightness", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
     }
 )
 

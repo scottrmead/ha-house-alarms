@@ -78,7 +78,19 @@ def test_dimmable_and_ramp_plan():
 
     assert is_dimmable(["brightness"]) and is_dimmable(["color_temp", "xy"])
     assert not is_dimmable(["onoff"]) and not is_dimmable(None)
-    assert ramp_plan(80, 0) == [(0, 80)]
+    assert ramp_plan(80, 0, 80) == [(0, 80)]
+    assert ramp_plan(80, 0, 0) == [(0, 0), (2, 80)]  # blink: off, then target
     plan = ramp_plan(100, 10)
-    assert plan[0] == (0, 1) and plan[-1] == (600, 100)
+    assert plan[0] == (0, 0) and plan[-1] == (600, 100)
     assert all(a[0] < b[0] and a[1] <= b[1] for a, b in zip(plan, plan[1:]))
+    one = ramp_plan(100, 1)  # short fades use ~2 s steps
+    assert one[1][0] <= 2.5 and len(one) > 20
+    down = ramp_plan(20, 5, 100)  # fading down works too
+    assert down[0] == (0, 100) and down[-1][1] == 20
+
+
+def test_aliases_match():
+    a = alarm(owner="mom_and_dad", days_off="work")
+    assert skip_reason(a, ctx(days_off_events=["Parents off"]), ["Mom and Dad", "Parents"], False) == "Days Off: Parents off"
+    assert skip_reason(a, ctx(days_off_events=["Mom and Dad off"]), ["Mom and Dad", "Parents"], False)
+    assert skip_reason(a, ctx(days_off_events=["Dad golf"]), ["Mom and Dad", "Parents"], False) is None
