@@ -46,6 +46,7 @@ from .logic import DayContext, is_due, is_dimmable, normalize_lights, ramp_plan,
 
 _LOGGER = logging.getLogger(__name__)
 BAD_STATES = (STATE_UNAVAILABLE, STATE_UNKNOWN, None)
+MUSIC_PLAY_LEAD = 2.5  # seconds the music request is sent ahead of the music volume change
 
 
 class AlarmManager:
@@ -276,7 +277,9 @@ class AlarmManager:
         # ~1.5 s Alexa Media Player queue + ~2 s Amazon latency + speech at ~2.8 words/s
         return min(30.0, 1.5 + words / 6.0)
 
-    async def _play_music(self, alarm: dict[str, Any], echos: list[str], test: bool = False) -> str:
+    async def _play_music(
+        self, alarm: dict[str, Any], echos: list[str], test: bool = False, play_lead: float = 0.0
+    ) -> str:
         """Ask the room's Echos to play music (as if spoken to them); stop after N minutes."""
         request = str(alarm.get("music") or "").strip()
         if not request:
@@ -295,22 +298,32 @@ class AlarmManager:
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("House Alarms: could not set music volume", exc_info=True)
 
-        await _set_volume()
-        # Volume is queued ~1.5 s by Alexa Media Player while "play" goes out immediately, but a
-        # music request takes ~6 s to start, so the volume still lands first.
-        await asyncio.sleep(0.5)
-        played = []
-        for echo in echos:
-            try:
-                await self.hass.services.async_call(
-                    "media_player",
-                    "play_media",
-                    {"entity_id": echo, "media_content_type": "custom", "media_content_id": command},
-                    blocking=True,
-                )
-                played.append(echo)
-            except Exception:  # noqa: BLE001
-                _LOGGER.warning("House Alarms: music request failed on %s", echo, exc_info=True)
+        async def _request_play() -> list[str]:
+            ok = []
+            for echo in echos:
+                try:
+                    await self.hass.services.async_call(
+                        "media_player",
+                        "play_media",
+                        {"entity_id": echo, "media_content_type": "custom", "media_content_id": command},
+                        blocking=True,
+                    )
+                    ok.append(echo)
+                except Exception:  # noqa: BLE001
+                    _LOGGER.warning("House Alarms: music request failed on %s", echo, exc_info=True)
+            return ok
+
+        # A music request takes ~6 s to start, while a volume change lands in ~2-3 s
+        # (Alexa Media Player queues it ~1.5 s). With play_lead > 0 the music is requested
+        # that many seconds *before* the volume change, which still lands first.
+        if play_lead > 0:
+            played = await _request_play()
+            await asyncio.sleep(play_lead)
+            await _set_volume()
+        else:
+            await _set_volume()
+            await asyncio.sleep(0.5)
+            played = await _request_play()
         if not played:
             return " + music failed"
         # Alexa can reset the level when a new stream starts; apply it again once playing
@@ -544,15 +557,16 @@ class AlarmManager:
                     await asyncio.sleep(delay)
             if alexa:
                 # HA can't see when an Echo has finished talking: wait for the queue (~1.5 s),
-                # Amazon's delay and the speech itself, plus margin, before DND/volume/music.
-                await asyncio.sleep(self._alexa_speech_seconds(spoken))
+                # Amazon's delay and the speech itself before the music volume changes.
+                wait = self._alexa_speech_seconds(spoken)
+                lead = MUSIC_PLAY_LEAD if alarm.get("music") else 0.0
+                await asyncio.sleep(max(0.0, wait - lead))
+            music_txt = ""
+            if alarm.get("music"):
+                music_txt = await self._play_music(alarm, alexa, test=force, play_lead=MUSIC_PLAY_LEAD if alexa else 0.0)
         finally:
             if dnd:
                 await self._switch(dnd, True)
-
-        music_txt = ""
-        if alarm.get("music"):
-            music_txt = await self._play_music(alarm, alexa, test=force)
 
         if errors == repeat:
             text = f"{stamp} - FAILED: speakers in {room} did not accept the announcement{lights_txt}"
