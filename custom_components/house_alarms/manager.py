@@ -289,6 +289,7 @@ class AlarmManager:
                 _LOGGER.warning("House Alarms: could not set music volume", exc_info=True)
 
         await _set_volume()
+        await asyncio.sleep(3)  # volume is queued ~1.5 s by Alexa Media Player; "play" is sent immediately
         played = []
         for echo in echos:
             try:
@@ -536,6 +537,11 @@ class AlarmManager:
 
         music_txt = ""
         if alarm.get("music"):
+            if alexa:
+                # Alexa Media Player holds spoken text / volume ~1.5 s and Alexa then has to say it;
+                # let that finish so the music volume isn't applied before (or overridden by) speech.
+                words = len(str(message).split())
+                await asyncio.sleep(2 + min(30, words / 2.5))
             music_txt = await self._play_music(alarm, alexa, test=force)
 
         if errors == repeat:
