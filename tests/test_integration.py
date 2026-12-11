@@ -304,13 +304,21 @@ async def test_alexa_targets_use_notify(hass: HomeAssistant, setup):
     notify = async_mock_service(hass, "notify", "alexa_media")
     mgr = hass.data[DOMAIN]
     mgr.options["rooms"] = {"Kitchen": ["media_player.kitchen", "media_player.echo_kitchen"]}
+    mgr.options["repeat"] = 2
     aid = await _add(hass, owner="house", room="Kitchen", announcement="Bus time", enabled=True)
     before = len(setup["tts"])
-    res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
+    real_sleep = asyncio.sleep
+
+    async def no_wait(_s):
+        await real_sleep(0)
+
+    with patch("custom_components.house_alarms.manager.asyncio.sleep", no_wait):
+        res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
     assert "rang in Kitchen" in res["result"]
-    assert notify[-1].data == {"message": "Bus time", "target": ["media_player.echo_kitchen"], "data": {"type": "tts"}}
+    assert len(notify) == 1  # all repeats in one Alexa message
+    assert notify[-1].data == {"message": "Bus time ... Bus time", "target": ["media_player.echo_kitchen"], "data": {"type": "tts"}}
     assert setup["tts"][-1].data["media_player_entity_id"] == ["media_player.kitchen"]
-    assert len(setup["tts"]) == before + 1
+    assert len(setup["tts"]) == before + 2  # other speakers still get each repeat
 
 
 async def test_alexa_dnd_paused_and_restored(hass: HomeAssistant, setup):
@@ -359,7 +367,9 @@ async def test_music_after_announcement_on_echos(hass: HomeAssistant, setup):
 
     with patch("custom_components.house_alarms.manager.asyncio.sleep", rec_sleep):
         res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
-    assert ("sleep", 3) in order  # music volume is given time to apply before "play"
+    assert ("sleep", 5) in order  # music volume is given time to apply before "play"
+    speech_wait = [x for _, x in order if x >= 10]
+    assert speech_wait, order  # waited for the Echo to finish talking first
     assert "+ music" in res["result"]
     assert plays[-1].data == {"entity_id": "media_player.echo_room", "media_content_type": "custom", "media_content_id": "play morning jazz"}
     levels = [c.data["volume_level"] for c in vols]

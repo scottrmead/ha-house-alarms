@@ -269,6 +269,12 @@ class AlarmManager:
         except Exception:  # noqa: BLE001
             _LOGGER.warning("House Alarms: could not switch %s", entities, exc_info=True)
 
+    @staticmethod
+    def _alexa_speech_seconds(text: str) -> float:
+        """Generous estimate of how long until an Echo has finished saying `text`."""
+        words = len(str(text).split())
+        return min(90.0, 10.0 + words / 2.2)
+
     async def _play_music(self, alarm: dict[str, Any], echos: list[str], test: bool = False) -> str:
         """Ask the room's Echos to play music (as if spoken to them); stop after N minutes."""
         request = str(alarm.get("music") or "").strip()
@@ -289,7 +295,7 @@ class AlarmManager:
                 _LOGGER.warning("House Alarms: could not set music volume", exc_info=True)
 
         await _set_volume()
-        await asyncio.sleep(3)  # volume is queued ~1.5 s by Alexa Media Player; "play" is sent immediately
+        await asyncio.sleep(5)  # volume is queued ~1.5 s by Alexa Media Player; "play" is sent immediately
         played = []
         for echo in echos:
             try:
@@ -500,12 +506,24 @@ class AlarmManager:
             _LOGGER.info("House Alarms: pausing Do Not Disturb on %s", dnd)
             await self._switch(dnd, False)
             await asyncio.sleep(2)
+        repeat = max(1, int(self.options.get(CONF_REPEAT, 2)))
+        delay = max(0, int(self.options.get(CONF_REPEAT_DELAY, 8)))
+        errors = 0
+        alexa_ok = False
         try:
-            errors = 0
-            repeat = max(1, int(self.options.get(CONF_REPEAT, 2)))
-            delay = max(0, int(self.options.get(CONF_REPEAT_DELAY, 8)))
+            if alexa:
+                # Echo devices can't play TTS audio URLs; Alexa speaks the text itself. Send all
+                # repeats as ONE message: separate messages arrive late and overlap what follows.
+                spoken = " ... ".join([str(message)] * repeat)
+                try:
+                    await hass.services.async_call(
+                        "notify", "alexa_media", {"message": spoken, "target": alexa, "data": {"type": "tts"}}, blocking=True
+                    )
+                    alexa_ok = True
+                except Exception:  # noqa: BLE001
+                    _LOGGER.warning("House Alarms: Alexa announcement failed for %s", alexa, exc_info=True)
             for i in range(repeat):
-                ok = False
+                ok = alexa_ok
                 if others:
                     try:
                         await hass.services.async_call(
@@ -517,31 +535,20 @@ class AlarmManager:
                         ok = True
                     except Exception:  # noqa: BLE001
                         _LOGGER.warning("House Alarms: tts.speak failed for %s", others, exc_info=True)
-                if alexa:
-                    # Echo devices can't play TTS audio URLs; Alexa speaks the text itself.
-                    try:
-                        await hass.services.async_call(
-                            "notify", "alexa_media", {"message": message, "target": alexa, "data": {"type": "tts"}}, blocking=True
-                        )
-                        ok = True
-                    except Exception:  # noqa: BLE001
-                        _LOGGER.warning("House Alarms: Alexa announcement failed for %s", alexa, exc_info=True)
                 if not ok:
                     errors += 1
-                if i < repeat - 1 and delay:
+                if others and i < repeat - 1 and delay:
                     await asyncio.sleep(delay)
+            if alexa:
+                # HA can't see when an Echo has finished talking: wait for the queue (~1.5 s),
+                # Amazon's delay and the speech itself, plus margin, before DND/volume/music.
+                await asyncio.sleep(self._alexa_speech_seconds(spoken))
         finally:
             if dnd:
-                await asyncio.sleep(10)  # let Alexa finish speaking before quiet hours resume
                 await self._switch(dnd, True)
 
         music_txt = ""
         if alarm.get("music"):
-            if alexa:
-                # Alexa Media Player holds spoken text / volume ~1.5 s and Alexa then has to say it;
-                # let that finish so the music volume isn't applied before (or overridden by) speech.
-                words = len(str(message).split())
-                await asyncio.sleep(2 + min(30, words / 2.5))
             music_txt = await self._play_music(alarm, alexa, test=force)
 
         if errors == repeat:
