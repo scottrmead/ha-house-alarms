@@ -39,22 +39,9 @@ add:
       selector:
         boolean:
     lights:
+      example: '[{"entity_id": "light.bedroom", "offset": -20, "brightness": 80, "duration": 20}]'
       selector:
-        entity:
-          domain: light
-          multiple: true
-    light_brightness:
-      selector:
-        number:
-          min: 1
-          max: 100
-          unit_of_measurement: "%"
-    light_ramp:
-      selector:
-        number:
-          min: 0
-          max: 120
-          unit_of_measurement: min
+        object:
 update:
   fields:
     alarm_id:
@@ -92,22 +79,9 @@ update:
       selector:
         boolean:
     lights:
+      example: '[{"entity_id": "light.bedroom", "offset": -20, "brightness": 80, "duration": 20}]'
       selector:
-        entity:
-          domain: light
-          multiple: true
-    light_brightness:
-      selector:
-        number:
-          min: 1
-          max: 100
-          unit_of_measurement: "%"
-    light_ramp:
-      selector:
-        number:
-          min: 0
-          max: 120
-          unit_of_measurement: min
+        object:
 delete:
   fields:
     alarm_id:

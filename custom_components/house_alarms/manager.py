@@ -40,7 +40,7 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .logic import DayContext, is_due, is_dimmable, ramp_plan, skip_reason
+from .logic import DayContext, is_due, is_dimmable, normalize_lights, ramp_plan, skip_reason
 
 _LOGGER = logging.getLogger(__name__)
 BAD_STATES = (STATE_UNAVAILABLE, STATE_UNKNOWN, None)
@@ -57,7 +57,7 @@ class AlarmManager:
         self.vacation: bool = False
         self._unsub_tick = None
         self._ringing: set[str] = set()
-        self._ramps: dict[str, asyncio.Task] = {}
+        self._ramps: dict[tuple[str, str], asyncio.Task] = {}
         # alarm_id -> (occurrence key "YYYY-MM-DDTHH:MM", skip reason or None)
         self._decisions: dict[str, tuple[str, str | None]] = {}
 
@@ -65,6 +65,8 @@ class AlarmManager:
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
         self.alarms = data.get("alarms", {})
+        for a in self.alarms.values():  # migrate v0.2 light format
+            a["lights"] = normalize_lights(a.get("lights"), a.pop("light_brightness", 100), a.pop("light_ramp", 0))
         self.vacation = bool(data.get("vacation", False))
 
     @callback
@@ -96,13 +98,15 @@ class AlarmManager:
         for alarm_id, alarm in list(self.alarms.items()):
             if is_due(alarm, now) and alarm_id not in self._ringing:
                 self.hass.async_create_task(self.async_ring(alarm_id, occurrence=now))
-            ramp = int(alarm.get("light_ramp") or 0)
-            if ramp > 0 and alarm.get("lights") and alarm_id not in self._ramps:
-                occ = now + timedelta(minutes=ramp)
+            for light in alarm.get("lights") or []:
+                key = (alarm_id, light["entity_id"])
+                if key in self._ramps:
+                    continue
+                occ = now - timedelta(minutes=int(light.get("offset", 0)))
                 if is_due(alarm, occ):
-                    task = self.hass.async_create_task(self._ramp(alarm_id, occ))
-                    self._ramps[alarm_id] = task
-                    task.add_done_callback(lambda _t, a=alarm_id: self._ramps.pop(a, None))
+                    task = self.hass.async_create_task(self._run_light(alarm_id, dict(light), occ))
+                    self._ramps[key] = task
+                    task.add_done_callback(lambda _t, k=key: self._ramps.pop(k, None))
 
     # ---------------------------------------------------------------- people
     @property
@@ -142,8 +146,6 @@ class AlarmManager:
             "enabled": False,
             "skip_next": False,
             "lights": [],
-            "light_brightness": 100,
-            "light_ramp": 0,
             "last_result": "Has not run yet",
             "created": dt_util.utcnow().isoformat(),
         }
@@ -153,6 +155,7 @@ class AlarmManager:
         alarm_id = uuid.uuid4().hex[:10]
         alarm = self.default_alarm(owner)
         alarm.update({k: v for k, v in fields.items() if k in ALARM_FIELDS and v is not None})
+        alarm["lights"] = normalize_lights(alarm.get("lights"))
         alarm["id"] = alarm_id
         self.alarms[alarm_id] = alarm
         self._save()
@@ -165,7 +168,7 @@ class AlarmManager:
         alarm = self.alarms[alarm_id]
         for key, value in fields.items():
             if key in ALARM_FIELDS and value is not None:
-                alarm[key] = value
+                alarm[key] = normalize_lights(value) if key == "lights" else value
         self._save()
         async_dispatcher_send(self.hass, SIGNAL_ALARM_UPDATED.format(alarm_id))
         self._state_changed()
@@ -258,50 +261,50 @@ class AlarmManager:
             self._decisions[alarm_id] = (key, reason)
         return reason
 
-    def _light_split(self, lights: list[str]) -> tuple[list[str], list[str]]:
-        dim, onoff = [], []
-        for ent in lights or []:
-            st = self.hass.states.get(ent)
-            if st is None or st.state in BAD_STATES:
-                continue
-            (dim if is_dimmable(st.attributes.get("supported_color_modes")) else onoff).append(ent)
-        return dim, onoff
+    def _is_dimmable(self, entity_id: str) -> bool | None:
+        st = self.hass.states.get(entity_id)
+        if st is None or st.state in BAD_STATES:
+            return None
+        return is_dimmable(st.attributes.get("supported_color_modes"))
 
-    async def _lights_on(self, alarm: dict[str, Any]) -> list[str]:
-        """Turn the alarm's lights on at full target. Returns lights switched on."""
-        dim, onoff = self._light_split(alarm.get("lights", []))
-        pct = max(1, min(100, int(alarm.get("light_brightness") or 100)))
-        done: list[str] = []
-        if dim:
-            try:
-                await self.hass.services.async_call(
-                    "light", "turn_on", {"entity_id": dim, "brightness_pct": pct}, blocking=True
-                )
-                done += dim
-            except Exception:  # noqa: BLE001
-                _LOGGER.warning("House Alarms: could not turn on %s", dim, exc_info=True)
-        if onoff:
-            try:
-                await self.hass.services.async_call("light", "turn_on", {"entity_id": onoff}, blocking=True)
-                done += onoff
-            except Exception:  # noqa: BLE001
-                _LOGGER.warning("House Alarms: could not turn on %s", onoff, exc_info=True)
+    async def _light_set(self, entity_id: str, pct: int | None, transition: float | None = None) -> None:
+        data: dict[str, Any] = {"entity_id": [entity_id]}
+        if pct is not None:
+            data["brightness_pct"] = pct
+        if transition:
+            data["transition"] = transition
+        try:
+            await self.hass.services.async_call("light", "turn_on", data, blocking=True)
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("House Alarms: could not turn on %s", entity_id, exc_info=True)
+
+    async def _lights_now(self, alarm: dict[str, Any]) -> list[str]:
+        """Test helper: every light straight to its target."""
+        done = []
+        for light in alarm.get("lights") or []:
+            dim = self._is_dimmable(light["entity_id"])
+            if dim is None:
+                continue
+            await self._light_set(light["entity_id"], light["brightness"] if dim else None)
+            done.append(light["entity_id"])
         return done
 
-    async def _ramp(self, alarm_id: str, occ: datetime) -> None:
-        """Gradually brighten dimmable lights so they reach target at alarm time."""
+    async def _run_light(self, alarm_id: str, light: dict[str, Any], occ: datetime) -> None:
+        """Start one light for an alarm occurrence: ramp a dimmer, or switch an on/off light."""
         alarm = self.alarms.get(alarm_id)
-        if not alarm:
+        if not alarm or await self._decide(alarm_id, alarm, occ):
+            return  # deleted, or a day off (the ring records the skip)
+        ent = light["entity_id"]
+        dim = self._is_dimmable(ent)
+        if dim is None:
+            _LOGGER.warning("House Alarms: light %s is unavailable", ent)
             return
-        if await self._decide(alarm_id, alarm, occ):
-            return  # day off: the ring at alarm time records the skip
-        dim, _ = self._light_split(alarm.get("lights", []))
         if not dim:
+            await self._light_set(ent, None)
             return
-        minutes = int(alarm.get("light_ramp") or 0)
-        plan = ramp_plan(int(alarm.get("light_brightness") or 100), minutes)
+        target = light["brightness"]
+        plan = ramp_plan(target, light.get("duration", 0))
         start = dt_util.now()
-        active = list(dim)
         for i, (offset, pct) in enumerate(plan):
             wait = (start + timedelta(seconds=offset) - dt_util.now()).total_seconds()
             if wait > 0:
@@ -309,17 +312,9 @@ class AlarmManager:
             alarm = self.alarms.get(alarm_id)
             if not alarm or not alarm.get("enabled"):
                 return
-            if i > 0:
-                # someone switched a light off during the ramp: leave it alone
-                active = [e for e in active if (st := self.hass.states.get(e)) and st.state == "on"]
-                if not active:
-                    return
-            try:
-                await self.hass.services.async_call(
-                    "light", "turn_on", {"entity_id": active, "brightness_pct": pct, "transition": 2}, blocking=True
-                )
-            except Exception:  # noqa: BLE001
-                _LOGGER.warning("House Alarms: ramp step failed", exc_info=True)
+            if i > 0 and (st := self.hass.states.get(ent)) and st.state == "off":
+                return  # someone turned it off during the ramp: leave it off
+            await self._light_set(ent, pct, 2 if len(plan) > 1 else None)
 
     async def async_ring(self, alarm_id: str, force: bool = False, occurrence: datetime | None = None) -> str:
         """Decide and ring. Returns the result text."""
@@ -350,12 +345,15 @@ class AlarmManager:
                 _LOGGER.info("House Alarms: %s skipped (%s)", label, reason)
                 return text
 
-        lit = await self._lights_on(alarm) if alarm.get("lights") else []
+        if force:
+            lit = await self._lights_now(alarm)
+        else:
+            lit = [l["entity_id"] for l in alarm.get("lights") or [] if self._is_dimmable(l["entity_id"]) is not None]
         lights_txt = f" + {len(lit)} light{'s' if len(lit) != 1 else ''}" if lit else ""
 
         room = alarm.get("room", "")
         if not room:
-            text = f"{stamp} - " + (f"lights on ({len(lit)})" if lit else "FAILED: no sound and no lights") + (" (test)" if force else "")
+            text = f"{stamp} - " + (f"lights ({len(lit)})" if lit else "FAILED: no sound and no lights") + (" (test)" if force else "")
             hass.bus.async_fire(EVENT_RANG if lit else EVENT_FAILED, {**base_event, "room": "", "lights": lit, "test": force})
             self._set_result(alarm_id, text)
             return text

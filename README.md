@@ -7,7 +7,7 @@ or a person's day off — driven by calendars you already have.
 - Unlimited alarms, stored in Home Assistant's own storage (no helpers to pre-create).
 - Each alarm gets a device with **Enabled** and **Skip next** switches and a **Next ring** sensor, so it works in automations and voice.
 - A dashboard card (`custom:house-alarms-card`) with collapsible rows: name, time, days, Enabled, Skip next; open a row for details, Test, Delete.
-- Turns on lights at alarm time; **dimmers can ramp up** gradually (e.g. starting 20 minutes early) to reach the target brightness when the alarm goes off. Lights-only alarms (no sound) are supported.
+- Lights per alarm, each with its own start (before / at / after the alarm), target brightness and fade-in time. Lights-only alarms (no sound) are supported.
 - Plays a spoken announcement on the speakers of a room (any `media_player` that supports `tts.speak`) — local TTS engines like Piper work.
 
 ## Install (HACS)
@@ -45,11 +45,17 @@ Always, regardless of rule (except *never*), an alarm skips when the Days Off ca
 
 ## Lights
 
-Each alarm can turn on any number of lights. Dimmable lights use the alarm's **Brightness**;
-with **Ramp up** set, they start that many minutes before the alarm at 1% and brighten in ~30-second
-steps to reach the target at alarm time. On/off lights simply turn on at alarm time. If someone
-turns a light off during the ramp, it's left off. Day-off rules are checked when the ramp starts,
-so lights don't come on for a skipped alarm.
+Each alarm can control any number of lights, each with its own timing:
+
+- **Start** – minutes before the alarm (e.g. 20 min before), at alarm time, or after it (e.g. 10 min after).
+- **Brightness** – target level for dimmable lights.
+- **Fade in** – how long a dimmer takes to get from 1% to the target (0 = straight to target).
+
+On/off lights simply turn on at their start time. If someone switches a light off during a fade, it's
+left off. Day-off rules are decided once per alarm occurrence — at the earliest light start — so lights
+don't come on for a skipped alarm, and *Skip next* is used exactly once.
+
+Service format: `lights: [{"entity_id": "light.bedroom", "offset": -20, "brightness": 80, "duration": 20}]`.
 
 ## Card
 
@@ -68,7 +74,7 @@ collapsible: true      # whole card collapses; each person is a collapsible grou
 
 ## Services
 
-`house_alarms.add` (returns `alarm_id`; fields include `lights`, `light_brightness`, `light_ramp`), `house_alarms.update`, `house_alarms.delete`,
+`house_alarms.add` (returns `alarm_id`), `house_alarms.update`, `house_alarms.delete`,
 `house_alarms.ring` (`force: true` to test), `house_alarms.set_vacation`.
 
 Events: `house_alarms_rang`, `house_alarms_skipped`, `house_alarms_failed`.

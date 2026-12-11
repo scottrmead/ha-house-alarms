@@ -116,15 +116,7 @@
         },
         "lights": {
           "name": "Lights",
-          "description": "Lights to turn on when the alarm goes off."
-        },
-        "light_brightness": {
-          "name": "Light brightness (%)",
-          "description": "Target brightness for dimmable lights."
-        },
-        "light_ramp": {
-          "name": "Light ramp (minutes)",
-          "description": "Dimmable lights start this many minutes early and brighten gradually to the target at alarm time. 0 = turn on at alarm time."
+          "description": "List of lights. Each: entity_id, offset (minutes; negative = before the alarm, positive = after), brightness (%), duration (minutes to reach the brightness; 0 = immediately). A plain entity id turns on at alarm time at 100%."
         }
       }
     },
@@ -168,15 +160,7 @@
         },
         "lights": {
           "name": "Lights",
-          "description": "Lights to turn on when the alarm goes off."
-        },
-        "light_brightness": {
-          "name": "Light brightness (%)",
-          "description": "Target brightness for dimmable lights."
-        },
-        "light_ramp": {
-          "name": "Light ramp (minutes)",
-          "description": "Dimmable lights start this many minutes early and brighten gradually to the target at alarm time. 0 = turn on at alarm time."
+          "description": "List of lights. Each: entity_id, offset (minutes; negative = before the alarm, positive = after), brightness (%), duration (minutes to reach the brightness; 0 = immediately). A plain entity id turns on at alarm time at 100%."
         }
       }
     },

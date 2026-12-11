@@ -28,14 +28,17 @@ function fmtDays(days) {
   return d.map((i) => DAY[i]).join(", ");
 }
 
-const RAMPS = [0, 5, 10, 15, 20, 30, 45, 60];
+const OFFSETS = [-60, -45, -30, -20, -15, -10, -5, 0, 5, 10, 15, 20, 30, 45, 60];
+const DURATIONS = [0, 1, 2, 5, 10, 15, 20, 30, 45, 60];
+const offLabel = (m) => (m === 0 ? "At alarm time" : m < 0 ? `${-m} min before` : `${m} min after`);
+const durLabel = (m) => (m === 0 ? "Instantly" : `Over ${m} min`);
 function isDimmable(st) {
   const m = (st && st.attributes && st.attributes.supported_color_modes) || [];
   return m.some((x) => x !== "onoff");
 }
-function minusMinutes(t, mins) {
+function addMinutes(t, mins) {
   let [h, m] = t.split(":").map(Number);
-  let total = (((h * 60 + m - mins) % 1440) + 1440) % 1440;
+  let total = (((h * 60 + m + mins) % 1440) + 1440) % 1440;
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
@@ -128,7 +131,7 @@ class HouseAlarmsCard extends HTMLElement {
       this._call("update", { alarm_id: id, days: [...d].sort() });
     } else if (act === "rmlight") {
       const a = this._data().alarms.find((x) => x.house_alarms_id === id);
-      const lights = (a.lights || []).filter((l) => l !== el.dataset.light);
+      const lights = (a.lights || []).filter((l) => l.entity_id !== el.dataset.light);
       this._call("update", { alarm_id: id, lights });
     } else if (act === "add") {
       try {
@@ -159,12 +162,22 @@ class HouseAlarmsCard extends HTMLElement {
     if (field === "addlight") {
       if (!value) return;
       const a = this._data().alarms.find((x) => x.house_alarms_id === id);
-      const lights = [...new Set([...(a.lights || []), value])];
+      const cur = a.lights || [];
+      if (cur.some((l) => l.entity_id === value)) return;
+      const lights = [...cur, { entity_id: value, offset: 0, brightness: 100, duration: 0 }];
       el.value = "";
       this._call("update", { alarm_id: id, lights });
       return;
     }
-    if (["volume", "light_brightness", "light_ramp"].includes(field)) value = Number(value);
+    if (field === "light") {
+      const a = this._data().alarms.find((x) => x.house_alarms_id === id);
+      const lights = (a.lights || []).map((l) =>
+        l.entity_id === el.dataset.light ? { ...l, [el.dataset.key]: Number(value) } : l
+      );
+      this._call("update", { alarm_id: id, lights });
+      return;
+    }
+    if (field === "volume") value = Number(value);
     if (field === "label" && !String(value).trim()) return;
     if (field === "time" && !value) return;
     this._call("update", { alarm_id: id, [field]: value });
@@ -236,51 +249,54 @@ class HouseAlarmsCard extends HTMLElement {
     const states = this._hass.states;
     const sel = a.lights || [];
     const name = (e) => (states[e] && states[e].attributes.friendly_name) || e;
-    const chips = sel
-      .map((e) => {
+    const opts = (list, cur, label) =>
+      [...new Set([...list, cur])].sort((p, q) => p - q).map((m) => `<option value="${m}" ${m === cur ? "selected" : ""}>${label(m)}</option>`).join("");
+    const rows = sel
+      .map((l) => {
+        const e = l.entity_id;
         const st = states[e];
-        const kind = !st ? "missing" : isDimmable(st) ? "dimmer" : "on/off";
-        return `<span class="chip"><ha-icon icon="mdi:lightbulb${kind === "dimmer" ? "-on-outline" : "-outline"}"></ha-icon>${esc(
-          name(e)
-        )}<i>${kind}</i><button title="Remove" data-act="rmlight" data-id="${id}" data-light="${esc(e)}">×</button></span>`;
+        const dim = isDimmable(st);
+        const kind = !st ? "missing" : dim ? "dimmer" : "on/off";
+        const start = a.time ? addMinutes(a.time, l.offset || 0) : "";
+        const done = a.time ? addMinutes(a.time, (l.offset || 0) + (dim ? l.duration || 0 : 0)) : "";
+        const hint = !a.time
+          ? ""
+          : dim
+          ? l.duration
+            ? `Starts ${fmtTime(start)}, reaches ${l.brightness}% at ${fmtTime(done)}`
+            : `${l.brightness}% at ${fmtTime(start)}`
+          : `On at ${fmtTime(start)}`;
+        const d = `data-field="light" data-id="${id}" data-light="${esc(e)}"`;
+        return `<div class="light">
+          <div class="lhead"><ha-icon icon="mdi:lightbulb${dim ? "-on-outline" : "-outline"}"></ha-icon><b>${esc(name(e))}</b><i>${kind}</i>
+            <button class="x" title="Remove" data-act="rmlight" data-id="${id}" data-light="${esc(e)}">×</button></div>
+          <div class="lctl">
+            <label>Start<select ${d} data-key="offset">${opts(OFFSETS, l.offset || 0, offLabel)}</select></label>
+            ${
+              dim
+                ? `<label>Brightness<span class="vol"><input type="range" min="5" max="100" step="5" ${d} data-key="brightness" value="${l.brightness}"><b>${l.brightness}%</b></span></label>
+                   <label>Fade in<select ${d} data-key="duration">${opts(DURATIONS, l.duration || 0, durLabel)}</select></label>`
+                : ""
+            }
+          </div>
+          <div class="hint">${esc(hint)}</div>
+        </div>`;
       })
       .join("");
     const all = Object.keys(states)
-      .filter((e) => e.startsWith("light.") && !sel.includes(e))
+      .filter((e) => e.startsWith("light.") && !sel.some((l) => l.entity_id === e))
       .sort((x, y) => name(x).localeCompare(name(y)));
     const addSel = `<select class="addlight" data-field="addlight" data-id="${id}"><option value="">+ Add a light…</option>${all
       .map((e) => `<option value="${esc(e)}">${esc(name(e))}${isDimmable(states[e]) ? "" : " (on/off)"}</option>`)
       .join("")}</select>`;
-    const anyDim = sel.some((e) => isDimmable(states[e]));
-    const pct = Number(a.light_brightness) || 100;
-    const ramp = Number(a.light_ramp) || 0;
-    const rampOpts = [...new Set([...RAMPS, ramp])]
-      .sort((x, y) => x - y)
-      .map((m) => `<option value="${m}" ${m === ramp ? "selected" : ""}>${m ? `${m} minutes before` : "No ramp (on at alarm time)"}</option>`)
-      .join("");
-    const hint =
-      anyDim && ramp > 0 && a.time
-        ? `<div class="hint">Dimmers start at ${fmtTime(minusMinutes(a.time, ramp))} and reach ${pct}% at ${fmtTime(a.time)}.${
-            sel.some((e) => states[e] && !isDimmable(states[e])) ? " On/off lights turn on at alarm time." : ""
-          }</div>`
-        : "";
-    return `<div class="sect"><ha-icon icon="mdi:lightbulb-group-outline"></ha-icon>Lights</div>
-      <div class="row top"><span>Turn on</span><div class="lights">${chips}${addSel}</div></div>
-      ${
-        anyDim
-          ? `<label class="row"><span>Brightness</span><span class="vol"><input type="range" min="5" max="100" step="5" data-field="light_brightness" data-id="${id}" value="${pct}"><b>${pct}%</b></span></label>
-      <label class="row"><span>Ramp up</span><select data-field="light_ramp" data-id="${id}">${rampOpts}</select></label>${hint}`
-          : sel.length
-          ? `<div class="hint">These lights turn on at alarm time. Add a dimmable light to get a ramp-up.</div>`
-          : ""
-      }`;
+    return `<div class="sect"><ha-icon icon="mdi:lightbulb-group-outline"></ha-icon>Lights</div>${rows}${addSel}`;
   }
 
   _alarm(a, rooms) {
     const id = esc(a.house_alarms_id);
     const open = this._open.has(a.house_alarms_id);
     let sub = `${fmtTime(a.time)} · ${fmtDays(a.days)}`;
-    if ((a.lights || []).length) sub += Number(a.light_ramp) > 0 ? ` · lights ramp ${a.light_ramp} min` : " · lights";
+    if ((a.lights || []).length) sub += ` · ${a.lights.length} light${a.lights.length > 1 ? "s" : ""}`;
     if (!a.room) sub += " · no sound";
     if (a.skip_next) sub += " · skipping next";
     const roomOpts =
@@ -370,6 +386,17 @@ ha-card { overflow: hidden; }
 .last { font-size:13px; }
 .sect { display:flex; align-items:center; gap:6px; margin-top:6px; padding-top:8px; border-top:1px solid var(--divider-color); font-weight:500; font-size:14px; }
 .sect ha-icon { --mdc-icon-size:18px; color: var(--secondary-text-color); }
+.light { border:1px solid var(--divider-color); border-radius:8px; padding:6px 8px; display:flex; flex-direction:column; gap:6px; }
+.lhead { display:flex; align-items:center; gap:6px; font-size:14px; }
+.lhead b { font-weight:500; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lhead i { font-style:normal; font-size:11px; color: var(--secondary-text-color); }
+.lhead ha-icon { --mdc-icon-size:18px; color: var(--secondary-text-color); }
+.x { border:none; background:none; color: var(--secondary-text-color); cursor:pointer; font-size:18px; line-height:1; padding:0 4px; }
+.lctl { display:flex; flex-wrap:wrap; gap:8px 14px; }
+.lctl label { display:flex; flex-direction:column; gap:2px; font-size:12px; color: var(--secondary-text-color); flex:1 1 140px; }
+.lctl select { font: inherit; font-size:14px; color: var(--primary-text-color); background: var(--card-background-color);
+  border:1px solid var(--divider-color); border-radius:6px; padding:5px 6px; }
+.light .hint { padding-left:0; }
 .row.top { align-items:flex-start; }
 .lights { display:flex; flex-wrap:wrap; gap:6px; flex:1; min-width:0; }
 .chip { display:inline-flex; align-items:center; gap:4px; padding:3px 4px 3px 8px; border-radius:14px; font-size:13px;
@@ -377,9 +404,9 @@ ha-card { overflow: hidden; }
 .chip ha-icon { --mdc-icon-size:16px; color: var(--secondary-text-color); }
 .chip i { font-style:normal; font-size:11px; color: var(--secondary-text-color); }
 .chip button { border:none; background:none; color: var(--secondary-text-color); cursor:pointer; font-size:16px; line-height:1; padding:0 4px; }
-.lights select.addlight { flex:1 1 160px; min-width:140px; font: inherit; font-size:13px; color: var(--primary-color);
+select.addlight { flex:1 1 160px; min-width:140px; font: inherit; font-size:13px; color: var(--primary-color);
   background: none; border:1px dashed var(--divider-color); border-radius:14px; padding:4px 8px; }
-.hint { font-size:12px; color: var(--secondary-text-color); padding-left:120px; }
+.hint { font-size:12px; color: var(--secondary-text-color); }
 .actions { display:flex; gap:8px; justify-content:flex-end; padding-top:4px; }
 .actions button, .add { display:inline-flex; align-items:center; gap:6px; font: inherit; font-size:14px; cursor:pointer;
   border-radius:8px; padding:6px 12px; border:1px solid var(--divider-color); background:none; color: var(--primary-text-color); }

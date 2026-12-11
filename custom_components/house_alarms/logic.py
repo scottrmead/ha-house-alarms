@@ -129,3 +129,23 @@ def ramp_plan(target_pct: int, ramp_minutes: int, step_seconds: int = 30) -> lis
             out.append((round(i * interval), pct))
             last = pct
     return out
+
+
+def normalize_lights(lights, default_brightness: int = 100, default_ramp: int = 0) -> list[dict]:
+    """Accept entity ids or dicts; return [{"entity_id","offset","brightness","duration"}]."""
+    out, seen = [], set()
+    for item in lights or []:
+        if isinstance(item, str):
+            item = {"entity_id": item, "offset": -int(default_ramp or 0), "brightness": default_brightness,
+                    "duration": int(default_ramp or 0)}
+        ent = item.get("entity_id")
+        if not ent or ent in seen:
+            continue
+        seen.add(ent)
+        out.append({
+            "entity_id": ent,
+            "offset": int(item.get("offset", 0) or 0),
+            "brightness": max(1, min(100, int(item.get("brightness", 100) or 100))),
+            "duration": max(0, int(item.get("duration", 0) or 0)),
+        })
+    return out

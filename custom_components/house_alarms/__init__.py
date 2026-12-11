@@ -16,7 +16,7 @@ from homeassistant.exceptions import ServiceValidationError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CARD_FILE, DOMAIN, FRONTEND_URL, HOUSE, MAX_RAMP_MINUTES, RULES, VERSION
+from .const import CARD_FILE, DOMAIN, FRONTEND_URL, HOUSE, MAX_LIGHT_MINUTES, RULES, VERSION
 from .manager import AlarmManager
 
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH]
@@ -42,6 +42,15 @@ def _days(value):
     return out
 
 
+LIGHT_SCHEMA = vol.Schema(
+    {
+        vol.Required("entity_id"): cv.entity_domain("light"),
+        vol.Optional("offset", default=0): vol.All(vol.Coerce(int), vol.Range(min=-MAX_LIGHT_MINUTES, max=MAX_LIGHT_MINUTES)),
+        vol.Optional("brightness", default=100): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
+        vol.Optional("duration", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_LIGHT_MINUTES)),
+    }
+)
+
 FIELDS = {
     vol.Optional("label"): vol.All(cv.string, vol.Length(min=1, max=60)),
     vol.Optional("time"): _time,
@@ -52,9 +61,7 @@ FIELDS = {
     vol.Optional("announcement"): vol.All(cv.string, vol.Length(max=255)),
     vol.Optional("enabled"): cv.boolean,
     vol.Optional("skip_next"): cv.boolean,
-    vol.Optional("lights"): vol.All(cv.ensure_list, [cv.entity_domain("light")]),
-    vol.Optional("light_brightness"): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),
-    vol.Optional("light_ramp"): vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_RAMP_MINUTES)),
+    vol.Optional("lights"): vol.All(cv.ensure_list, [vol.Any(cv.entity_domain("light"), LIGHT_SCHEMA)]),
 }
 ADD_SCHEMA = vol.Schema({vol.Required("owner"): cv.string, **FIELDS})
 UPDATE_SCHEMA = vol.Schema({vol.Required("alarm_id"): cv.string, **FIELDS})

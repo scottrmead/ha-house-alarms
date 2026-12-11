@@ -167,48 +167,81 @@ def lights(hass):
     return async_mock_service(hass, "light", "turn_on")
 
 
-async def test_lights_on_at_ring(hass: HomeAssistant, setup, lights):
-    aid = await _add(hass, owner="scott", room="Kitchen", lights=["light.dim", "light.plain"], light_brightness=70, enabled=True)
+async def test_test_button_lights_to_target(hass: HomeAssistant, setup, lights):
+    aid = await _add(hass, owner="scott", room="Kitchen", enabled=True,
+                     lights=[{"entity_id": "light.dim", "brightness": 70, "offset": -10, "duration": 10}, "light.plain"])
     res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
     assert "+ 2 lights" in res["result"]
     calls = {tuple(c.data["entity_id"]): c.data for c in lights}
     assert calls[("light.dim",)]["brightness_pct"] == 70
     assert "brightness_pct" not in calls[("light.plain",)]
+    st = _sensor(hass, aid)
+    assert st.attributes["lights"][1] == {"entity_id": "light.plain", "offset": 0, "brightness": 100, "duration": 0}
 
 
 async def test_lights_only_no_sound(hass: HomeAssistant, setup, lights):
     aid = await _add(hass, owner="scott", room="", lights=["light.plain"], enabled=True)
     before = len(setup["tts"])
     res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
-    assert "lights on" in res["result"] and len(setup["tts"]) == before
+    assert "lights (1)" in res["result"] and len(setup["tts"]) == before
 
 
-async def test_ramp_starts_early_and_respects_days_off(hass: HomeAssistant, setup, lights):
-    now = dt_util.now().replace(second=0, microsecond=0)
-    alarm_at = now + timedelta(minutes=12)
-    aid = await _add(
-        hass, owner="scott", room="Kitchen", enabled=True, days=list(range(7)), days_off="work",
-        time=alarm_at.strftime("%H:%M"), lights=["light.dim", "light.plain"], light_brightness=100, light_ramp=10,
-    )
-    ramp_start = alarm_at - timedelta(minutes=10)
+async def _fire(hass, when, freezer=None):
+    if freezer is not None:
+        # jump the clock to just before `when` so the minute listener reschedules from there
+        prev = when - timedelta(seconds=59)
+        freezer.move_to(prev)
+        async_fire_time_changed(hass, prev)
+        await hass.async_block_till_done()
+        freezer.move_to(when)
 
     async def fast_sleep(_s):
         hass.states.async_set("light.dim", "on", {"supported_color_modes": ["brightness"]})
 
     with patch("custom_components.house_alarms.manager.asyncio.sleep", fast_sleep):
-        async_fire_time_changed(hass, ramp_start)
+        async_fire_time_changed(hass, when)
         await hass.async_block_till_done()
-    ramp_calls = [c for c in lights if c.data.get("entity_id") == ["light.dim"]]
-    assert len(ramp_calls) > 5
-    assert ramp_calls[0].data["brightness_pct"] == 1 and ramp_calls[-1].data["brightness_pct"] == 100
-    assert not [c for c in lights if c.data.get("entity_id") == ["light.plain"]]  # on/off waits for alarm time
 
-    # a day off: no ramp at all
+
+async def test_light_offsets_before_at_after(hass: HomeAssistant, setup, lights):
+    now = dt_util.now().replace(second=0, microsecond=0)
+    alarm_at = now + timedelta(minutes=40)
+    await _add(
+        hass, owner="scott", room="Kitchen", enabled=True, days=list(range(7)), days_off="never",
+        time=alarm_at.strftime("%H:%M"),
+        lights=[
+            {"entity_id": "light.dim", "offset": -20, "brightness": 80, "duration": 20},
+            {"entity_id": "light.plain", "offset": 10},
+        ],
+    )
+    # 20 minutes before: the dimmer ramps 1% -> 80%
+    await _fire(hass, alarm_at - timedelta(minutes=20))
+    dim = [c.data["brightness_pct"] for c in lights if c.data["entity_id"] == ["light.dim"]]
+    assert dim[0] == 1 and dim[-1] == 80 and len(dim) > 10
+    assert not [c for c in lights if c.data["entity_id"] == ["light.plain"]]
+    # at alarm time nothing new for the lights
     lights.clear()
-    await hass.services.async_call(DOMAIN, "update", {"alarm_id": aid, "days_off": "work"}, blocking=True)
-    hass.states.async_set("binary_sensor.workday", "off")
-    tomorrow_start = ramp_start + timedelta(days=1)
-    with patch("custom_components.house_alarms.manager.asyncio.sleep", fast_sleep):
-        async_fire_time_changed(hass, tomorrow_start)
-        await hass.async_block_till_done()
+    await _fire(hass, alarm_at)
     assert not lights
+    # 10 minutes after: the on/off light
+    await _fire(hass, alarm_at + timedelta(minutes=10))
+    assert [c.data for c in lights] == [{"entity_id": ["light.plain"]}]
+
+
+async def test_light_skipped_on_day_off_and_skip_next_used_once(hass: HomeAssistant, setup, lights, freezer):
+    now = dt_util.now().replace(second=0, microsecond=0)
+    alarm_at = now + timedelta(minutes=30)
+    aid = await _add(
+        hass, owner="scott", room="Kitchen", enabled=True, days=list(range(7)), days_off="work",
+        time=alarm_at.strftime("%H:%M"), skip_next=True,
+        lights=[{"entity_id": "light.dim", "offset": -15, "brightness": 50, "duration": 5}],
+    )
+    before = len(setup["tts"])
+    await _fire(hass, alarm_at - timedelta(minutes=15), freezer)  # decision made here: skip next
+    await _fire(hass, alarm_at, freezer)  # same occurrence: still skipped, flag not consumed twice
+    assert not lights and len(setup["tts"]) == before
+    st = _sensor(hass, aid)
+    assert "Skip next was on" in st.attributes["last_result"] and st.attributes["skip_next"] is False
+    # next day it rings normally
+    await _fire(hass, alarm_at + timedelta(days=1) - timedelta(minutes=15), freezer)
+    assert lights
