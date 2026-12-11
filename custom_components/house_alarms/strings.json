@@ -13,11 +13,13 @@
           "school_calendar": "School calendar",
           "workday_sensor": "Workday sensor",
           "repeat": "Times to repeat the announcement",
-          "repeat_delay": "Seconds between repeats"
+          "repeat_delay": "Seconds between repeats",
+          "override_dnd": "Override Echo Do Not Disturb"
         },
         "data_description": {
           "people": "List of people, e.g. [{\"name\": \"Amelia\", \"kid\": true}]",
-          "rooms": "Room name to speaker list, e.g. {\"Kitchen\": [\"media_player.kitchen\"]}"
+          "rooms": "Room name to speaker list, e.g. {\"Kitchen\": [\"media_player.kitchen\"]}",
+          "override_dnd": "Turn an Echo's Do Not Disturb off while the alarm speaks, then back on."
         }
       }
     },
@@ -41,11 +43,13 @@
           "school_calendar": "School calendar",
           "workday_sensor": "Workday sensor",
           "repeat": "Times to repeat the announcement",
-          "repeat_delay": "Seconds between repeats"
+          "repeat_delay": "Seconds between repeats",
+          "override_dnd": "Override Echo Do Not Disturb"
         },
         "data_description": {
           "people": "List of people, e.g. [{\"name\": \"Amelia\", \"kid\": true}]",
-          "rooms": "Room name to speaker list, e.g. {\"Kitchen\": [\"media_player.kitchen\"]}"
+          "rooms": "Room name to speaker list, e.g. {\"Kitchen\": [\"media_player.kitchen\"]}",
+          "override_dnd": "Turn an Echo's Do Not Disturb off while the alarm speaks, then back on."
         }
       }
     },

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "house_alarms"
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 STORAGE_KEY = f"{DOMAIN}.alarms"
 STORAGE_VERSION = 1
@@ -22,6 +22,7 @@ CONF_SCHOOL_CALENDAR = "school_calendar"
 CONF_WORKDAY_SENSOR = "workday_sensor"
 CONF_REPEAT = "repeat"
 CONF_REPEAT_DELAY = "repeat_delay"
+CONF_OVERRIDE_DND = "override_dnd"
 
 DEFAULT_OPTIONS = {
     CONF_PEOPLE: [],
@@ -32,6 +33,7 @@ DEFAULT_OPTIONS = {
     CONF_WORKDAY_SENSOR: "",
     CONF_REPEAT: 2,
     CONF_REPEAT_DELAY: 8,
+    CONF_OVERRIDE_DND: True,
 }
 
 # Days-off rules

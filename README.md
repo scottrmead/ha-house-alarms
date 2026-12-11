@@ -29,6 +29,7 @@ The card is registered automatically — no Lovelace resource needed.
 | School calendar | `calendar.school_district` (Remote Calendar / iCal) |
 | Workday sensor | `binary_sensor.workday_sensor` |
 | Repeat / delay | announce 2×, 8 s apart |
+| Override Echo Do Not Disturb | on: DND is paused while the alarm speaks, then restored |
 
 ## Days-off rules
 

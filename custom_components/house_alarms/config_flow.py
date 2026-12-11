@@ -13,6 +13,7 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_DAYS_OFF_CALENDAR,
+    CONF_OVERRIDE_DND,
     CONF_PEOPLE,
     CONF_REPEAT,
     CONF_REPEAT_DELAY,
@@ -45,6 +46,7 @@ def _schema(d: dict[str, Any]) -> vol.Schema:
             vol.Optional(CONF_REPEAT_DELAY, default=d.get(CONF_REPEAT_DELAY, 8)): selector.NumberSelector(
                 selector.NumberSelectorConfig(min=0, max=120, unit_of_measurement="s", mode=selector.NumberSelectorMode.BOX)
             ),
+            vol.Optional(CONF_OVERRIDE_DND, default=d.get(CONF_OVERRIDE_DND, True)): selector.BooleanSelector(),
         }
     )
 
@@ -78,6 +80,7 @@ def _normalize(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, st
     out[CONF_ROOMS] = rooms
     out[CONF_REPEAT] = int(out.get(CONF_REPEAT) or 2)
     out[CONF_REPEAT_DELAY] = int(out.get(CONF_REPEAT_DELAY) or 0)
+    out[CONF_OVERRIDE_DND] = bool(out.get(CONF_OVERRIDE_DND, True))
     for k in (CONF_TTS_ENGINE, CONF_DAYS_OFF_CALENDAR, CONF_SCHOOL_CALENDAR, CONF_WORKDAY_SENSOR):
         out[k] = out.get(k) or ""
     return out, errors

@@ -311,3 +311,30 @@ async def test_alexa_targets_use_notify(hass: HomeAssistant, setup):
     assert notify[-1].data == {"message": "Bus time", "target": ["media_player.echo_kitchen"], "data": {"type": "tts"}}
     assert setup["tts"][-1].data["media_player_entity_id"] == ["media_player.kitchen"]
     assert len(setup["tts"]) == before + 1
+
+
+async def test_alexa_dnd_paused_and_restored(hass: HomeAssistant, setup):
+    from homeassistant.helpers import device_registry as dr
+
+    entry = setup["entry"]
+    dev = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("alexa_media", "echo-2")})
+    reg = er.async_get(hass)
+    reg.async_get_or_create("media_player", "alexa_media", "echo-2", suggested_object_id="echo_bed", device_id=dev.id)
+    reg.async_get_or_create("switch", "alexa_media", "echo-2-dnd", suggested_object_id="echo_bed_do_not_disturb", device_id=dev.id)
+    hass.states.async_set("media_player.echo_bed", "idle")
+    hass.states.async_set("switch.echo_bed_do_not_disturb", "on")
+    async_mock_service(hass, "notify", "alexa_media")
+    offs = async_mock_service(hass, "switch", "turn_off")
+    ons = async_mock_service(hass, "switch", "turn_on")
+    hass.data[DOMAIN].options["rooms"] = {"Bed": ["media_player.echo_bed"]}
+    aid = await _add(hass, owner="amelia", room="Bed", enabled=True)
+    real_sleep = asyncio.sleep
+
+    async def no_wait(_s):
+        await real_sleep(0)
+
+    with patch("custom_components.house_alarms.manager.asyncio.sleep", no_wait):
+        res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
+    assert "rang" in res["result"]
+    assert offs[0].data["entity_id"] == ["switch.echo_bed_do_not_disturb"]
+    assert ons[-1].data["entity_id"] == ["switch.echo_bed_do_not_disturb"]

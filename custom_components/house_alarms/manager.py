@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     ALARM_FIELDS,
     CONF_DAYS_OFF_CALENDAR,
+    CONF_OVERRIDE_DND,
     CONF_PEOPLE,
     CONF_REPEAT,
     CONF_REPEAT_DELAY,
@@ -238,6 +239,33 @@ class AlarmManager:
             vacation=self.vacation,
         )
 
+    def _dnd_switches_on(self, media_players: list[str]) -> list[str]:
+        """Alexa 'Do not disturb' switches (same device) that are currently on."""
+        reg = er.async_get(self.hass)
+        devices = {e.device_id for t in media_players if (e := reg.async_get(t)) and e.device_id}
+        out = []
+        for ent in reg.entities.values():
+            if (
+                ent.device_id in devices
+                and ent.platform == "alexa_media"
+                and ent.domain == "switch"
+                and ent.entity_id.endswith("do_not_disturb")
+                and (st := self.hass.states.get(ent.entity_id))
+                and st.state == "on"
+            ):
+                out.append(ent.entity_id)
+        return out
+
+    async def _switch(self, entities: list[str], on: bool) -> None:
+        if not entities:
+            return
+        try:
+            await self.hass.services.async_call(
+                "switch", "turn_on" if on else "turn_off", {"entity_id": entities}, blocking=True
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("House Alarms: could not switch %s", entities, exc_info=True)
+
     def _targets(self, room: str) -> list[str]:
         out = []
         for ent in self.rooms.get(room, []):
@@ -411,35 +439,45 @@ class AlarmManager:
         reg = er.async_get(hass)
         alexa = [t for t in targets if (e := reg.async_get(t)) and e.platform == "alexa_media"]
         others = [t for t in targets if t not in alexa]
-        errors = 0
-        repeat = max(1, int(self.options.get(CONF_REPEAT, 2)))
-        delay = max(0, int(self.options.get(CONF_REPEAT_DELAY, 8)))
-        for i in range(repeat):
-            ok = False
-            if others:
-                try:
-                    await hass.services.async_call(
-                        "tts",
-                        "speak",
-                        {"entity_id": engine, "media_player_entity_id": others, "message": message, "cache": True},
-                        blocking=True,
-                    )
-                    ok = True
-                except Exception:  # noqa: BLE001
-                    _LOGGER.warning("House Alarms: tts.speak failed for %s", others, exc_info=True)
-            if alexa:
-                # Echo devices can't play TTS audio URLs; Alexa speaks the text itself.
-                try:
-                    await hass.services.async_call(
-                        "notify", "alexa_media", {"message": message, "target": alexa, "data": {"type": "tts"}}, blocking=True
-                    )
-                    ok = True
-                except Exception:  # noqa: BLE001
-                    _LOGGER.warning("House Alarms: Alexa announcement failed for %s", alexa, exc_info=True)
-            if not ok:
-                errors += 1
-            if i < repeat - 1 and delay:
-                await asyncio.sleep(delay)
+        dnd = self._dnd_switches_on(alexa) if alexa and self.options.get(CONF_OVERRIDE_DND, True) else []
+        if dnd:
+            _LOGGER.info("House Alarms: pausing Do Not Disturb on %s", dnd)
+            await self._switch(dnd, False)
+            await asyncio.sleep(2)
+        try:
+            errors = 0
+            repeat = max(1, int(self.options.get(CONF_REPEAT, 2)))
+            delay = max(0, int(self.options.get(CONF_REPEAT_DELAY, 8)))
+            for i in range(repeat):
+                ok = False
+                if others:
+                    try:
+                        await hass.services.async_call(
+                            "tts",
+                            "speak",
+                            {"entity_id": engine, "media_player_entity_id": others, "message": message, "cache": True},
+                            blocking=True,
+                        )
+                        ok = True
+                    except Exception:  # noqa: BLE001
+                        _LOGGER.warning("House Alarms: tts.speak failed for %s", others, exc_info=True)
+                if alexa:
+                    # Echo devices can't play TTS audio URLs; Alexa speaks the text itself.
+                    try:
+                        await hass.services.async_call(
+                            "notify", "alexa_media", {"message": message, "target": alexa, "data": {"type": "tts"}}, blocking=True
+                        )
+                        ok = True
+                    except Exception:  # noqa: BLE001
+                        _LOGGER.warning("House Alarms: Alexa announcement failed for %s", alexa, exc_info=True)
+                if not ok:
+                    errors += 1
+                if i < repeat - 1 and delay:
+                    await asyncio.sleep(delay)
+        finally:
+            if dnd:
+                await asyncio.sleep(10)  # let Alexa finish speaking before quiet hours resume
+                await self._switch(dnd, True)
 
         if errors == repeat:
             text = f"{stamp} - FAILED: speakers in {room} did not accept the announcement{lights_txt}"
