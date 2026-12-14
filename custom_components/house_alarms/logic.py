@@ -156,3 +156,25 @@ def normalize_lights(lights, default_brightness: int = 100, default_ramp: int = 
             "start_brightness": max(0, min(100, int(item.get("start_brightness", 0) or 0))),
         })
     return out
+
+
+MUSIC_PROVIDER = "Apple Music"
+_SERVICE_SUFFIX = re.compile(
+    r"\s+(?:on|from|using)\s+(?:amazon music(?: unlimited)?|apple music|spotify|pandora|iheart(?:radio)?|"
+    r"tune ?in|youtube music|sirius ?xm|deezer|soundcloud|amazon)\s*$",
+    re.IGNORECASE,
+)
+
+
+def music_command(request: str) -> str:
+    """What the Echo is asked: always on Apple Music (the family's only music service).
+
+    Amazon Music on this account allows one stream at a time, so two alarms ringing together
+    collided; Apple Music plays on several Echos at once. Any other service is replaced.
+    """
+    text = " ".join(str(request or "").split())
+    text = re.sub(r"^(?:alexa,?\s+)?play\s+", "", text, flags=re.IGNORECASE)
+    text = _SERVICE_SUFFIX.sub("", text).strip()
+    if not text:
+        return ""
+    return f"play {text} on {MUSIC_PROVIDER}"

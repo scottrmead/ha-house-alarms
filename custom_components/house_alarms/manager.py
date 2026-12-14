@@ -42,7 +42,7 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
 )
-from .logic import DayContext, is_due, is_dimmable, normalize_lights, ramp_plan, skip_reason
+from .logic import DayContext, is_due, is_dimmable, music_command, normalize_lights, ramp_plan, skip_reason
 
 _LOGGER = logging.getLogger(__name__)
 BAD_STATES = (STATE_UNAVAILABLE, STATE_UNKNOWN, None)
@@ -287,7 +287,9 @@ class AlarmManager:
         if not echos:
             _LOGGER.warning("House Alarms: music needs an Echo in the room; none available")
             return " + music skipped (no Echo in room)"
-        command = request if request.lower().startswith("play ") else f"play {request}"
+        command = music_command(request)
+        if not command:
+            return ""
         mvol = max(1, min(100, int(alarm.get("music_volume") or alarm.get("volume") or 40))) / 100
 
         async def _set_volume() -> None:

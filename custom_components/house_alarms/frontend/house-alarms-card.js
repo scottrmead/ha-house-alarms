@@ -45,6 +45,14 @@ function addMinutes(t, mins) {
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
+// Same rule as logic.music_command: Apple Music is the only music service.
+const MUSIC_SERVICE_SUFFIX = /\s+(?:on|from|using)\s+(?:amazon music(?: unlimited)?|apple music|spotify|pandora|iheart(?:radio)?|tune ?in|youtube music|sirius ?xm|deezer|soundcloud|amazon)\s*$/i;
+function musicCommand(request) {
+  let t = String(request || "").split(/\s+/).filter(Boolean).join(" ");
+  t = t.replace(/^(?:alexa,?\s+)?play\s+/i, "").replace(MUSIC_SERVICE_SUFFIX, "").trim();
+  return t ? `play ${t} on Apple Music` : "";
+}
+
 class HouseAlarmsCard extends HTMLElement {
   constructor() {
     super();
@@ -312,15 +320,13 @@ class HouseAlarmsCard extends HTMLElement {
       .join("");
     return `<div class="sect"><ha-icon icon="mdi:music"></ha-icon>Music after the announcement</div>
       <label class="row"><span>Play</span><input type="text" maxlength="200" data-field="music" data-id="${id}"
-        placeholder="e.g. morning acoustic playlist on Spotify" value="${esc(a.music || "")}"></label>
+        placeholder="e.g. morning acoustic playlist" value="${esc(a.music || "")}"></label>
       ${
         a.music
           ? `<label class="row"><span>Music volume</span><span class="vol"><input type="range" min="5" max="100" step="5" data-field="music_volume" data-id="${id}" value="${Number(a.music_volume) || 40}"><b>${Number(a.music_volume) || 40}%</b></span></label>
              <label class="row"><span>Stop</span><select data-field="music_minutes" data-id="${id}">${stopOpts}</select></label>
-             <div class="hint">Said to the Echo(s) in “${esc(a.room || "no room")}” as “Alexa, ${esc(
-               /^play /i.test(a.music) ? a.music : "play " + a.music
-             )}”. Test plays 30 seconds.</div>`
-          : `<div class="hint">Leave empty for no music. Works on Echo speakers.</div>`
+             <div class="hint">Said to the Echo(s) in “${esc(a.room || "no room")}” as “Alexa, ${esc(musicCommand(a.music))}”. Test plays 30 seconds.</div>`
+          : `<div class="hint">Leave empty for no music. Plays from Apple Music on Echo speakers.</div>`
       }`;
   }
 

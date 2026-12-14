@@ -34,8 +34,10 @@ The card is registered automatically as a dashboard resource (or loaded globally
 ## Music
 
 After the announcement, an alarm can ask the room's Echo speakers to play something — written the
-way you'd say it to Alexa (`morning acoustic playlist on Spotify`, `NPR`, `Taylor Swift`). It can stop
-by itself after N minutes. Requires an Echo (Alexa Media Player) in the room; Test plays 30 seconds.
+way you'd say it to Alexa (`morning acoustic playlist`, `Christmas music`, `Taylor Swift`). Music always
+comes from **Apple Music**: `on Apple Music` is added automatically and any other service named is replaced.
+(Amazon Music on an individual plan only streams to one Echo at a time, so two alarms ringing together
+collided; Apple Music plays on several Echos at once.) It can stop by itself after N minutes. Requires an Echo (Alexa Media Player) in the room; Test plays 30 seconds.
 
 ## Days-off rules
 

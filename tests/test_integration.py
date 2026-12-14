@@ -371,7 +371,7 @@ async def test_music_after_announcement_on_echos(hass: HomeAssistant, setup):
     levels = [c.data["volume_level"] for c in vols]
     assert levels[0] == 0.8 and levels[1] == 0.25
     assert "+ music" in res["result"]
-    assert plays[-1].data == {"entity_id": "media_player.echo_room", "media_content_type": "custom", "media_content_id": "play morning jazz"}
+    assert plays[-1].data == {"entity_id": "media_player.echo_room", "media_content_type": "custom", "media_content_id": "play morning jazz on Apple Music"}
     levels = [c.data["volume_level"] for c in vols]
     assert levels[0] == 0.8 and levels[-1] == 0.25  # voice first, then music
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=31))  # test mode stops after 30 s

@@ -94,3 +94,14 @@ def test_aliases_match():
     assert skip_reason(a, ctx(days_off_events=["Parents off"]), ["Mom and Dad", "Parents"], False) == "Days Off: Parents off"
     assert skip_reason(a, ctx(days_off_events=["Mom and Dad off"]), ["Mom and Dad", "Parents"], False)
     assert skip_reason(a, ctx(days_off_events=["Dad golf"]), ["Mom and Dad", "Parents"], False) is None
+
+
+def test_music_command_always_apple_music():
+    from custom_components.house_alarms.logic import music_command
+    assert music_command("Christmas music") == "play Christmas music on Apple Music"
+    assert music_command("play morning jazz") == "play morning jazz on Apple Music"
+    assert music_command("Alexa, play Taylor Swift on Spotify") == "play Taylor Swift on Apple Music"
+    assert music_command("I'm walking on sunshine.") == "play I'm walking on sunshine. on Apple Music"
+    assert music_command("jazz on Amazon Music") == "play jazz on Apple Music"
+    assert music_command("jazz on apple music") == "play jazz on Apple Music"
+    assert music_command("   ") == ""
