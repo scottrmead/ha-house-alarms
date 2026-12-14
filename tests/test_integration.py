@@ -368,6 +368,8 @@ async def test_music_after_announcement_on_echos(hass: HomeAssistant, setup):
     with patch("custom_components.house_alarms.manager.asyncio.sleep", rec_sleep):
         res = await hass.services.async_call(DOMAIN, "ring", {"alarm_id": aid, "force": True}, blocking=True, return_response=True)
     assert ("sleep", 2.5) in order  # play is requested 2.5 s ahead of the music volume
+    # short announcement: the music request must still wait for the TTS to reach Amazon first
+    assert order[[s for _, s in order].index(2.5) - 1] == ("sleep", 4.0)
     levels = [c.data["volume_level"] for c in vols]
     assert levels[0] == 0.8 and levels[1] == 0.25
     assert "+ music" in res["result"]

@@ -47,6 +47,9 @@ from .logic import DayContext, is_due, is_dimmable, music_command, normalize_lig
 _LOGGER = logging.getLogger(__name__)
 BAD_STATES = (STATE_UNAVAILABLE, STATE_UNKNOWN, None)
 MUSIC_PLAY_LEAD = 2.5  # seconds the music request is sent ahead of the music volume change
+# Alexa Media Player holds TTS ~1.5 s but sends music requests at once: a music request sent sooner
+# than this after the announcement reaches Amazon first and the spoken announcement is dropped.
+MIN_MUSIC_REQUEST_DELAY = 4.0
 
 
 class AlarmManager:
@@ -562,7 +565,7 @@ class AlarmManager:
                 # Amazon's delay and the speech itself before the music volume changes.
                 wait = self._alexa_speech_seconds(spoken)
                 lead = MUSIC_PLAY_LEAD if alarm.get("music") else 0.0
-                await asyncio.sleep(max(0.0, wait - lead))
+                await asyncio.sleep(max(MIN_MUSIC_REQUEST_DELAY if lead else 0.0, wait - lead))
             music_txt = ""
             if alarm.get("music"):
                 music_txt = await self._play_music(alarm, alexa, test=force, play_lead=MUSIC_PLAY_LEAD if alexa else 0.0)
